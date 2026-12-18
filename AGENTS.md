@@ -92,6 +92,7 @@ python tools/devtools/smoke.py               # UI 冒烟
 
 ## 注意事项
 
+- **受限/沙箱环境下跑 CTest 前先设 `TEMP`/`TMP`**：若默认 `%TEMP%` 对 Qt 子进程不可写，`QDir::temp()` 下的文件打开会失败，表现为大面积 0.0x 秒、无输出的假红（实测 20/54 失败）。把两者指到工作区可写目录（如 `build\tmp`）后复跑（实测 54/54 全绿）。先排除此环境因素，再按产品缺陷分诊。
 - Windows 下直接跑 ctest 若报 `0xc0000135`（Qt DLL 缺失）说明测试属性丢失——tests/CMakeLists.txt 的 `ENVIRONMENT_MODIFICATION PATH=path_list_prepend:<Qt bin>` 必须保留
 - CMake POST_BUILD 自动拷贝 `libcurl-x64.dll`/`libssh2.dll` 到输出目录；VS 手动调试需自行确认
 - 长稳评审关注内存/句柄泄漏（异步回调务必代际令牌 + QPointer 守卫，防 UAF）
