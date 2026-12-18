@@ -15,6 +15,7 @@
 #include <QFileInfo>
 
 #include "updater/UpdaterFileOps.h"
+#include "updater/UpdateDownloadSink.h"
 
 namespace {
 
@@ -107,6 +108,28 @@ private slots:
 
         const std::string ghost = nativePath(dir.filePath("no-such-dir"));
         QVERIFY(!removeDirectory(ghost.c_str()));
+    }
+
+    void downloadSink_hashesWrittenBytes()
+    {
+        QTemporaryFile f;
+        QVERIFY(f.open());
+        UpdateDownloadSink sink(f, 1024);
+        QCOMPARE(sink.write("abc", 3), std::size_t(3));
+        QCOMPARE(sink.sha256Hex(),
+                 QByteArray("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+        QCOMPARE(sink.bytesWritten(), qint64(3));
+        QVERIFY(!sink.limitExceeded());
+    }
+    void downloadSink_limitExceeded()
+    {
+        QTemporaryFile f;
+        QVERIFY(f.open());
+        UpdateDownloadSink sink(f, 2);
+        QCOMPARE(sink.write("ab", 2), std::size_t(2));
+        QCOMPARE(sink.write("c", 1), std::size_t(0));
+        QVERIFY(sink.limitExceeded());
+        QCOMPARE(sink.bytesWritten(), qint64(2));
     }
 };
 

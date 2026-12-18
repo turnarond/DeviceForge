@@ -9,6 +9,8 @@
  */
 #include <QtTest/QtTest>
 #include "updater/UpdateTypes.h"
+#include "updater/UpdateAssetLookup.h"
+#include "updater/UpdaterJson.h"
 
 class TstUpdateChecker : public QObject {
     Q_OBJECT
@@ -92,6 +94,41 @@ private slots:
         QVERIFY(info.downloadUrl.empty());
         QCOMPARE(info.assetSize, (int64_t)0);
         QVERIFY(!info.isNewer);  // 默认 false
+    }
+
+    void assetLookup_exactMatch() {
+        std::vector<ReleaseAsset> assets{
+            {"SHA256SUMS.txt", "u1", 10, "text/plain"},
+            {"SHA256SUMS", "u2", 20, "text/plain"},
+        };
+        ReleaseAsset out;
+        QVERIFY(findAssetByNameExact(assets, "SHA256SUMS", out));
+        QCOMPARE(out.url, std::string("u2"));
+    }
+    void assetLookup_noSubstringMatch() {
+        std::vector<ReleaseAsset> assets{{"SHA256SUMS.txt", "u1", 10, "text/plain"}};
+        ReleaseAsset out;
+        QVERIFY(!findAssetByNameExact(assets, "SHA256SUMS", out));
+    }
+    void assetLookup_caseSensitive() {
+        std::vector<ReleaseAsset> assets{{"SHA256SUMS", "u1", 10, "text/plain"}};
+        ReleaseAsset out;
+        QVERIFY(!findAssetByNameExact(assets, "sha256sums", out));
+    }
+    void assetLookup_emptyList() {
+        std::vector<ReleaseAsset> assets;
+        ReleaseAsset out;
+        QVERIFY(!findAssetByNameExact(assets, "SHA256SUMS", out));
+    }
+    void jsonUnescape_backslashes() {
+        QCOMPARE(unescapeJsonString("C:\\\\dir\\\\file.exe"),
+                 std::string("C:\\dir\\file.exe"));
+    }
+    void jsonUnescape_quotesAndNewlines() {
+        QCOMPARE(unescapeJsonString("a\\\"b\\nc"), std::string("a\"b\nc"));
+    }
+    void jsonUnescape_unknownEscapePreserved() {
+        QCOMPARE(unescapeJsonString("a\\u1234b"), std::string("a\\u1234b"));
     }
 };
 
