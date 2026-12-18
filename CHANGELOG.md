@@ -2,6 +2,11 @@
 
 ## [未发布]
 
+### 工程（内部）
+
+- **分层边界重构**：`FtpFileInfo` → `src/common/`、`FtpListParser` → `src/adapter/`、`ThemeTokens` 与 `RemoteFileModel` → `src/ui/`；`ui/adapter/transfer` 对 `tools/` 的反向依赖与 `ui` 对 `app/` 的依赖归零。行为零变化。
+- **分层守卫**：新增 `tools/devtools/layer_guard.py`（退出码 0/1/2/3、零证据即失败、基线双向校验、BOM 容错）；后续加固覆盖 `# include`、反斜杠路径、`ui → app` 规则与子集扫描的基线语义。
+
 ### 文件管理（v2.18 候选）
 
 - **常驻后台（系统托盘）**：关闭主窗口改为最小化到系统托盘（首次气泡提示），托盘图标双击/菜单恢复窗口，菜单「退出程序」才真正结束进程——解决反复冷启动的启动等待。

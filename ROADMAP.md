@@ -46,7 +46,7 @@
 
 底层架构：可扩展 Tool 框架（Backend + Widget）+ Protocol Adapter 抽象层 + IDeployable 部署能力接口 + 工业仪表盘深色主题（「琴色是动词」体系）。
 产品化：自定义 app.ico + exe VERSIONINFO（turnarond/DeviceForge）+ 无 console（WIN32 子系统）。
-测试：53 个 QtTest/CTest 目标（v2.16 新增 tst_device_bus_groups；v2.15 新增 tst_folder_expand / tst_deploy_entry_builder / tst_deploy_toolbar_layout；v2.14 新增 tst_deploy_template_map / tst_task_step_validation / tst_window_placement；v2.13 新增 tst_task_template_codec）（以 `tests/CMakeLists.txt` 为准；v2.11 新增 tst_device_registry(_store) / tst_task_template_store / tst_task_execution_engine / tst_task_run_store / tst_task_center_widget / tst_task_center_e2e；v2.12 新增 tst_batch_result_header / tst_log_panel_state / tst_ws_event_types / tst_ws_page_layout / tst_ws_loopback / tst_modbus_target_store / tst_modbus_scheduler / tst_modbus_page / tst_modbus_loopback / tst_dir_compare / tst_file_encoding）。
+测试：54 个 QtTest/CTest 目标（2026-12-18 复核）（v2.16 新增 tst_device_bus_groups；v2.15 新增 tst_folder_expand / tst_deploy_entry_builder / tst_deploy_toolbar_layout；v2.14 新增 tst_deploy_template_map / tst_task_step_validation / tst_window_placement；v2.13 新增 tst_task_template_codec）（以 `tests/CMakeLists.txt` 为准；v2.11 新增 tst_device_registry(_store) / tst_task_template_store / tst_task_execution_engine / tst_task_run_store / tst_task_center_widget / tst_task_center_e2e；v2.12 新增 tst_batch_result_header / tst_log_panel_state / tst_ws_event_types / tst_ws_page_layout / tst_ws_loopback / tst_modbus_target_store / tst_modbus_scheduler / tst_modbus_page / tst_modbus_loopback / tst_dir_compare / tst_file_encoding）。
 
 ---
 
