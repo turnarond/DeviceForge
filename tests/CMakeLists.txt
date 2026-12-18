@@ -50,7 +50,7 @@ add_executable(tst_transfer_channel
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferTypes.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpAdapter.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/SshAdapter.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/FtpListParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
 )
 target_include_directories(tst_transfer_channel PRIVATE
     ${CMAKE_SOURCE_DIR}/src
@@ -244,7 +244,7 @@ add_executable(tst_deploy_loop
     ${CMAKE_SOURCE_DIR}/src/command/BatchCommandRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeploymentRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployJob.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/FtpListParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/config/ConfigStore.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/ProtocolRegistry.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpAdapter.cpp
@@ -577,11 +577,10 @@ endif()
 # 编入产品源码 FtpListParser.cpp（仅依赖 header-only 的 common/FtpFileInfo.h，无网络）
 add_executable(tst_ftplist_parser
     ftplist/tst_ftplist_parser.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/FtpListParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
 )
 target_include_directories(tst_ftplist_parser PRIVATE
     ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool
 )
 target_link_libraries(tst_ftplist_parser PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME tst_ftplist_parser COMMAND tst_ftplist_parser)
@@ -652,7 +651,7 @@ add_executable(tst_deploy_runner
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployReport.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeploymentRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployJob.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/FtpListParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/ProtocolRegistry.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpAdapter.cpp
 )
@@ -779,7 +778,7 @@ add_executable(tst_task_execution_engine
     ${CMAKE_SOURCE_DIR}/src/adapter/ProtocolRegistry.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpAdapter.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/SshAdapter.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/FtpListParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferScheduler.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferExecutor.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferTypes.cpp
@@ -835,7 +834,7 @@ add_executable(tst_task_center_widget
     ${CMAKE_SOURCE_DIR}/src/adapter/ProtocolRegistry.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpAdapter.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/SshAdapter.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/FtpListParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferScheduler.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferExecutor.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferTypes.cpp
@@ -882,7 +881,7 @@ add_executable(tst_task_center_e2e
     ${CMAKE_SOURCE_DIR}/src/adapter/ProtocolRegistry.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpAdapter.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/SshAdapter.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/FtpListParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferScheduler.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferExecutor.cpp
     ${CMAKE_SOURCE_DIR}/src/transfer/TransferTypes.cpp
@@ -923,7 +922,7 @@ add_executable(tst_deploy_toolbar_layout
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployReport.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/RemoteFileModel.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/MultiProgressWidget.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/FtpListParser.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/framework/ToolWidget.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileBrowserPanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/LocalFileSource.cpp

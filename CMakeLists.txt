@@ -252,7 +252,7 @@ set(SOURCES
     src/tools/FtpDeployTool/DeployJob.cpp
     src/tools/FtpDeployTool/DeployReport.cpp
     src/tools/FtpDeployTool/FtpDeployWidget.cpp
-    src/tools/FtpDeployTool/FtpListParser.cpp
+    src/adapter/FtpListParser.cpp
     src/tools/FtpDeployTool/RemoteFileModel.cpp
     src/tools/FtpDeployTool/MultiProgressWidget.cpp
     src/tools/TelnetTool/TelnetBackend.cpp

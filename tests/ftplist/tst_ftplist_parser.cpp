@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "tools/FtpDeployTool/FtpListParser.h"
+#include "adapter/FtpListParser.h"
 
 namespace {
 

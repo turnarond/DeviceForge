@@ -10,7 +10,7 @@
 #include <vector>
 #include <future>
 
-#include "tools/FtpDeployTool/FtpListParser.h"
+#include "adapter/FtpListParser.h"
 
 // libcurl 全局初始化 RAII 守卫 — 整个进程生命周期仅构造/析构一次
 namespace {
