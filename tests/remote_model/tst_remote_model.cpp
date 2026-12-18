@@ -1,6 +1,6 @@
 #include <QtTest/QtTest>
-#include "tools/FtpDeployTool/RemoteFileModel.h"
-#include "tools/FtpDeployTool/FtpFileInfo.h"
+#include "ui/RemoteFileModel.h"
+#include "common/FtpFileInfo.h"
 #include "ui/DirCompare.h"
 
 // RemoteFileModel::sort 语义锁定：

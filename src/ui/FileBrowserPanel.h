@@ -9,7 +9,7 @@
 #include <optional>
 #include <vector>
 #include "transfer/TransferEvents.h"
-#include "tools/FtpDeployTool/FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 #include "ui/DirCompare.h"
 #include "ui/FileEditorDialog.h"
 #include "ui/FileEncoding.h"

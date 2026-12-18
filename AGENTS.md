@@ -27,7 +27,8 @@ DeviceForge/
 ├── src/app/            # 应用壳：main.cpp 初始化顺序敏感（LogBridge→ProtocolRegistry→主题→窗口）+ 主窗口 + 双主题 QSS
 ├── src/framework/      # Tool 框架基类：ToolBackend/ToolWidget/ToolHost/ToolRegistry/ManifestParser/AppState
 ├── src/adapter/        # 协议适配器：Ftp(libcurl)/Ssh(libssh2)/Telnet(lwcommunicate)/OpcUa(open62541) + IDeployable
-├── src/ui/             # 跨工具组件：FileBrowserPanel/IFileSource(+Local|Remote实现)/NavBar/DeviceBusWidget
+├── src/common/        # 纯 std 共享值类型（FtpFileInfo/LocalFileInfo）
+├── src/ui/             # 跨工具组件：FileBrowserPanel/IFileSource(+Local|Remote实现)/RemoteFileModel/ThemeTokens/NavBar/DeviceBusWidget
 ├── src/tools/          # 六个 Tool，Backend+Widget 配对 → 见 src/tools/AGENTS.md
 ├── src/config/         # ConfigStore(SQLite 键值) + DpapiCrypto(DPAPI 加密) + SettingsDialog
 ├── src/updater/        # OTA 双进程：UpdateChecker(主进程) + Updater.exe(独立纯 Win32，替换 exe)

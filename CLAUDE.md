@@ -302,7 +302,7 @@ DeviceForge.cpp              ToolHost (桥接层)          IProtocolAdapter
 ### UI 资源
 
 - **QRC**：`src/app/DeviceForge.qrc` — 打包 `darkstyle.qss`（`:/styles/darkstyle.qss`）+ `darkstyle-light.qss`（`:/styles/darkstyle-light.qss`）+ `app.ico`（`:/icons/app.ico`）
-- **QSS**：`src/app/darkstyle.qss` — 深色 Instrument 精密仪器主题「青色是动词」体系：深炭黑底 (#0D1117) + 面板明度阶梯 (#141B24/#1B2430) + 边框 (#263140/#35465A)，亮青 (#2DD4BF) 仅用于信号态（主按钮/focus/选中/活跃），进度条用 accent；色值单源见 `src/app/ThemeTokens.h`
+- **QSS**：`src/app/darkstyle.qss` — 深色 Instrument 精密仪器主题「青色是动词」体系：深炭黑底 (#0D1117) + 面板明度阶梯 (#141B24/#1B2430) + 边框 (#263140/#35465A)，亮青 (#2DD4BF) 仅用于信号态（主按钮/focus/选中/活跃），进度条用 accent；色值单源见 `src/ui/ThemeTokens.h`
 - **UI 文件**：`src/app/DeviceForge.ui`（主窗口）
 
 ### 源码文件清单
@@ -452,7 +452,7 @@ DeviceForge.cpp              ToolHost (桥接层)          IProtocolAdapter
   - 成功: #3FB950 | 错误: #F85149 | 警告: #D29922
 
 - **双主题（v2.6，v2.17 重构为 Instrument）**：`appearance.theme`（ConfigStore，默认 dark）。亮色板 darkstyle-light.qss 色值对应：画布 #E9EDF0 / 面板 #FFFFFF / 提升面 #F7F9FA / 凹槽 #F3F6F8 / 边框 #D3DAE0/#B8C3CC / 主文字 #16222B / 次文字 #5B6B78 / 弱文字 #64707C / 信号色（深青） #0E766E（hover #0B5D56 / pressed #094A45）/ 按钮字（白） #FFFFFF / 成功 #15803D / 错误 #B91C1C / 警告 #B45309。「青色是动词」语义跨主题一致：accent 仅信号态
-- **色值单源**：QSS 之外的代码取色一律走 `src/app/ThemeTokens.h`（`tokens::Token` 枚举 + `tokens::color(token, dark)`）；`tools/devtools/theme_guard.py` 静态守卫确保 src/ 不残留旧色值（CI 可挂）
+- **色值单源**：QSS 之外的代码取色一律走 `src/ui/ThemeTokens.h`（`tokens::Token` 枚举 + `tokens::color(token, dark)`）；`tools/devtools/theme_guard.py` 静态守卫确保 src/ 不残留旧色值（CI 可挂）
 - **紧凑密度（v2.6）**：NavBar 56px、列表行高 ~22px、双主题同密度
 
 - **主题设计原则「青色是动词」（关键，勿回退）**：accent（浅 #0E766E / 深 #2DD4BF）**仅**用于标记"此刻可动作/此刻活跃"的信号态，绝不用作静止结构边框或大面积填充：

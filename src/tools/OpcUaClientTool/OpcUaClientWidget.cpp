@@ -15,7 +15,7 @@
  */
 
 #include "OpcUaClientWidget.h"
-#include "app/ThemeTokens.h"
+#include "ui/ThemeTokens.h"
 #include "OpcUaClientBackend.h"
 #include "config/ConfigStore.h"
 #include <QVBoxLayout>

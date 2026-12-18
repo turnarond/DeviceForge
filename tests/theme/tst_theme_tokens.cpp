@@ -1,6 +1,6 @@
 #include <QtTest/QtTest>
 #include <QColor>
-#include "app/ThemeTokens.h"
+#include "ui/ThemeTokens.h"
 
 // ThemeTokens 双主题色值单源（Instrument 精密仪器）：
 // 断言两套主题的 token 值与设计 §5.1 一致；全枚举双主题可解析。

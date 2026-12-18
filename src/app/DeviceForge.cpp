@@ -1,5 +1,5 @@
 #include "DeviceForge.h"
-#include "ThemeTokens.h"
+#include "ui/ThemeTokens.h"
 #include "app/WindowPlacement.h"   // v2.14 双屏初始放置决策纯函数
 #include <QMessageBox>
 #include <QSystemTrayIcon>

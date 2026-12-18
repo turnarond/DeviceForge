@@ -13,7 +13,7 @@
  */
 
 #include "NetRelayWidget.h"
-#include "app/ThemeTokens.h"
+#include "ui/ThemeTokens.h"
 #include "NetRelayBackend.h"
 #include "RelayRecording.h"
 #include "config/ConfigStore.h"

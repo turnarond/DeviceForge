@@ -8,7 +8,7 @@
  * Description: UpdateDialog 实现 — 非模态更新对话框
  */
 #include "UpdateDialog.h"
-#include "app/ThemeTokens.h"
+#include "ui/ThemeTokens.h"
 #include "config/ConfigStore.h"
 #include "UpdateChecker.h"
 #include "utils/FormatUtils.h"

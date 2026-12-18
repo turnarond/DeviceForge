@@ -12,7 +12,7 @@
  */
 
 #include "task/TaskCenterWidget.h"
-#include "app/ThemeTokens.h"
+#include "ui/ThemeTokens.h"
 
 #include "config/ConfigStore.h"
 #include "config/DpapiCrypto.h"
