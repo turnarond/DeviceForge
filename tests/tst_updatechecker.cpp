@@ -193,6 +193,18 @@ private slots:
         QVERIFY(parseSha256Sums(text, "File.zip", hex, err));
         QCOMPARE(hex, std::string(64, 'a'));
     }
+    void sums_malformedLineWhitespaceAfterHash() {
+        const std::string text = std::string(64, 'a') + "  \n";
+        std::string hex, err;
+        QVERIFY(!parseSha256Sums(text, "File.zip", hex, err));
+        QVERIFY(!err.empty());
+    }
+    void sums_crlfParsesEntry() {
+        const std::string text = std::string(64, 'b') + "  File.zip\r\n";
+        std::string hex, err;
+        QVERIFY(parseSha256Sums(text, "File.zip", hex, err));
+        QCOMPARE(hex, std::string(64, 'b'));
+    }
 };
 
 QTEST_MAIN(TstUpdateChecker)

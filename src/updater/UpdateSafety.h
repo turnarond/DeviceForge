@@ -76,10 +76,14 @@ inline bool parseSha256Sums(const std::string& text, const std::string& assetNam
         const std::size_t first = line.find_first_not_of(" \t\r");
         if (first == std::string::npos || line[first] == '#') continue;
         line = line.substr(first);
+        const std::size_t last = line.find_last_not_of(" \t\r");   // 裁行尾空白（含 CRLF 的 '\r'）
+        line = line.substr(0, last + 1);
         const std::size_t sep = line.find_first_of(" \t");
         if (sep == std::string::npos) { errorOut = "SHA256SUMS 行格式错误: " + line; return false; }
         std::string hex = line.substr(0, sep);
-        std::string name = line.substr(line.find_first_not_of(" \t", sep));
+        const std::size_t rest = line.find_first_not_of(" \t", sep);
+        if (rest == std::string::npos) { errorOut = "SHA256SUMS 行格式错误: " + line; return false; }
+        std::string name = line.substr(rest);
         if (name.size() > 1 && name[0] == '*') name = name.substr(1);
         if (hex.size() != 64 ||
             hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
