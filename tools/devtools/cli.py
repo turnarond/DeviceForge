@@ -5,6 +5,7 @@
     python tools/devtools/cli.py versioncheck [--root <dir>]
     python tools/devtools/cli.py smoke <exe> [--timeout 秒] [--title 标题]
     python tools/devtools/cli.py ftpguard [--source <cpp>] [--assembler <名>]
+    python tools/devtools/cli.py layerguard [--root <dir>] [--json]
 """
 import os
 import sys
@@ -43,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="相对根目录的扫描目录，逗号分隔（默认 src）")
 
     lg = sub.add_parser("layerguard",
-                        help="分层守卫：禁止非 Tool 层反向依赖 src/tools/（退出码 0/1/2/3）")
+                        help="分层守卫：禁止下层反向依赖 tools/ 或 ui 依赖 app/（退出码 0/1/2/3）")
     lg.add_argument("--root", default=".", help="仓库根目录（默认当前目录）")
     lg.add_argument("--json", action="store_true", help="JSON 输出")
 
@@ -63,8 +64,8 @@ def main(argv: list = None) -> int:
     if args.command == "theme-guard":
         return theme_guard.main(["--root", args.root, "--scan-dirs", args.scan_dirs])
     if args.command == "layerguard":
-        argv = ["--root", args.root] + (["--json"] if args.json else [])
-        return layer_guard.main(argv)
+        lg_argv = ["--root", args.root] + (["--json"] if args.json else [])
+        return layer_guard.main(lg_argv)
     return 2
 
 
