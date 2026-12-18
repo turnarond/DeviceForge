@@ -1,5 +1,5 @@
 #include <QtTest/QtTest>
-#include "tools/FtpDeployTool/RemoteFileModel.h"
+#include "ui/RemoteFileModel.h"
 #include "common/FtpFileInfo.h"
 #include "ui/DirCompare.h"
 

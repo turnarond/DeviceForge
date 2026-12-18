@@ -2,7 +2,7 @@
 #include "ui/FileEditorDialog.h"
 #include "ui/IFileSource.h"
 #include "config/ConfigStore.h"
-#include "tools/FtpDeployTool/RemoteFileModel.h"
+#include "ui/RemoteFileModel.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QLineEdit>

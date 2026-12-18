@@ -9,7 +9,7 @@
  * Description: RemoteFileModel 实现。
  */
 
-#include "RemoteFileModel.h"
+#include "ui/RemoteFileModel.h"
 #include "ui/ThemeTokens.h"
 #include <QColor>
 #include <algorithm>

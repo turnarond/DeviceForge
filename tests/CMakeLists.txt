@@ -304,7 +304,7 @@ endif()
 
 # --- RemoteFileModel 排序语义测试（纯 model，无网络）---
 add_executable(tst_remote_model remote_model/tst_remote_model.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/RemoteFileModel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/RemoteFileModel.cpp
 )
 target_include_directories(tst_remote_model PRIVATE
     ${CMAKE_SOURCE_DIR}/src
@@ -386,7 +386,7 @@ add_executable(tst_panel_async
     ${CMAKE_SOURCE_DIR}/src/ui/DirCompare.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileEncoding.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileEditorDialog.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/RemoteFileModel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/RemoteFileModel.cpp
     ${CMAKE_SOURCE_DIR}/src/config/ConfigStore.cpp
     ${CMAKE_SOURCE_DIR}/src/config/DpapiCrypto.cpp
 )
@@ -920,7 +920,7 @@ add_executable(tst_deploy_toolbar_layout
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeploymentRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployJob.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployReport.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/RemoteFileModel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/RemoteFileModel.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/MultiProgressWidget.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/framework/ToolWidget.cpp

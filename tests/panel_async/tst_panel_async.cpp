@@ -25,7 +25,7 @@
 #include "ui/LocalFileSource.h"
 #include "transfer/TransferEvents.h"
 #include "common/FtpFileInfo.h"
-#include "tools/FtpDeployTool/RemoteFileModel.h"
+#include "ui/RemoteFileModel.h"
 
 // 可控延迟的 Mock 源：list 返回可配置结果，延迟由 blockList 门控
 //（阻塞自旋模拟慢速/断网目录读取；failNextList 模拟首次失败以触发重连重试）

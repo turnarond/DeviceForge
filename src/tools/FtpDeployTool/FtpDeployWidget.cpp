@@ -19,7 +19,7 @@
 #include "FtpDeployBackend.h"
 #include "MultiProgressWidget.h"
 #include "DeployReport.h"
-#include "RemoteFileModel.h"
+#include "ui/RemoteFileModel.h"
 #include "framework/DeviceInfo.h"
 #include "ui/DeviceBusWidget.h"
 #include "ui/FileBrowserPanel.h"
