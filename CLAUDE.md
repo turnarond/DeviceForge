@@ -84,7 +84,7 @@ ctest -C Release -R tst_nrec --output-on-failure   # 单个测试（按名过滤
 - `tst_task_center_widget`：设备档案胶囊/编辑对话框与三栏任务中心 UI（v2.11）
 - `tst_task_center_e2e`：端到端集成——档案圈选→部署→命令→重启→恢复→持久化记录→阶段恢复（v2.11）
 
-当前共 53 个 QtTest/CTest 目标（v2.16-B 计数定版 2026-10-21，`ctest -C Release -N` 的 `Total Tests: 53` 与 `tests/CMakeLists.txt` 的 53 条 `add_test` 吻合）。**上面的列表只到 v2.11 期**，逐目标与被测物映射的权威清单在 `tests/AGENTS.md`（含 v2.12—v2.16-B 各波的 +N 算式），本文件不重复维护。
+当前共 54 个 QtTest/CTest 目标（2026-12-18 复核：`ctest -C Release -N` 的 `Total Tests: 54` 与 `tests/CMakeLists.txt` 的 54 条 `add_test` 吻合；v2.16-B 时曾定版 53）。**上面的列表只到 v2.11 期**，逐目标与被测物映射的权威清单在 `tests/AGENTS.md`（含 v2.12—v2.16-B 各波的 +N 算式），本文件不重复维护。
 
 > CTest 属性已通过 `ENVIRONMENT_MODIFICATION` 把 Qt `bin` 目录前插到 `PATH`，否则 Windows 直接跑测试会报 `0xc0000135`（DLL 缺失）。
 

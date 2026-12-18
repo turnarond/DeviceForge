@@ -1,6 +1,6 @@
 # DeviceForge 知识库（AGENTS.md）
 
-**生成**：2026-08-22 ｜ **生成时提交**：6fe4114 ｜ **分支**：main ｜ **版本**：2.16.0（以 CMakeLists.txt `project()` 为准；2026-10-24 核对）
+**生成**：2026-08-22 ｜ **生成时提交**：6fe4114 ｜ **分支**：main ｜ **版本**：2.17.0（以 CMakeLists.txt `project()` 为准；2026-12-18 核对）
 
 ## 概述
 
@@ -34,7 +34,7 @@ DeviceForge/
 ├── src/updater/        # OTA 双进程：UpdateChecker(主进程) + Updater.exe(独立纯 Win32，替换 exe)
 ├── src/logging/        # LogBridge：qDebug/qWarning/… → lwlog
 ├── src/thirdparty/     # vendored 静态库链 lwcomm→lwevent→lwmsgq→lwlog→lwcommunicate→lwserverbase，勿改
-├── tests/              # QtTest/CTest 53 目标 → 见 tests/AGENTS.md
+├── tests/              # QtTest/CTest 54 目标 → 见 tests/AGENTS.md
 ├── tools/devtools/     # Python 配套工具集 → 见 tools/devtools/AGENTS.md
 ├── docs/               # 文档中心（唯一对外接口，索引 docs/README.md）
 ├── include/curl lib/   # libcurl 头文件与 x64 二进制（DLL 入库）
