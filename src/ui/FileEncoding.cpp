@@ -13,7 +13,7 @@
 
 #include "ui/FileEncoding.h"
 #include "ui/DirCompare.h"
-#include "tools/FtpDeployTool/FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX

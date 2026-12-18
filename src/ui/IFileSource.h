@@ -3,7 +3,7 @@
 #include <atomic>
 #include <functional>
 #include <vector>
-#include "tools/FtpDeployTool/FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 
 // 设备信息与认证信息（定义在 src/framework/DeviceInfo.h，前向声明即可）
 struct DeviceInfo;

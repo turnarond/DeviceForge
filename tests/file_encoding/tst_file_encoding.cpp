@@ -1,6 +1,6 @@
 #include <QtTest/QtTest>
 #include "ui/FileEncoding.h"
-#include "tools/FtpDeployTool/FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 
 // 编码探测/转换纯逻辑（v2.12 F4 预览编辑器内核）：
 // BOM → 严格 UTF-8 → GBK 试探 → ASCII 默认；二进制启发；行尾探测与保持；冲突谓词。

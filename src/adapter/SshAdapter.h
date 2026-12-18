@@ -4,7 +4,7 @@
 #include <QTcpSocket>
 #include <libssh2/libssh2.h>
 #include <libssh2/libssh2_sftp.h>  // SFTP subsystem
-#include "tools/FtpDeployTool/FtpFileInfo.h"  // 复用 FtpFileInfo
+#include "common/FtpFileInfo.h"  // 复用 FtpFileInfo
 #include <functional>
 #include <QSet>
 #include <QMutex>

@@ -11,7 +11,7 @@
  */
 
 #pragma once
-#include "FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 #include <vector>
 #include <string>
 

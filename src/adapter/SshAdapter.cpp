@@ -686,7 +686,7 @@ bool SshAdapter::sftpClearDirectory(const std::string& remotePath)
         std::string full = remotePath;
         if (!full.empty() && full.back() != '/') full += '/';
         full += e.name;
-        if (e.isDir) {                                   // FtpFileInfo::isDir（见 FtpFileInfo.h）
+        if (e.isDir) {                                   // FtpFileInfo::isDir（见 common/FtpFileInfo.h）
             if (!sftpDeleteDirectory(full)) return false;  // 递归删除（已有实现）
         } else {
             if (!sftpDeleteFile(full)) return false;

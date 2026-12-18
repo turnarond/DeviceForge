@@ -24,7 +24,7 @@
 #include "ui/FileEncoding.h"
 #include "ui/LocalFileSource.h"
 #include "transfer/TransferEvents.h"
-#include "tools/FtpDeployTool/FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 #include "tools/FtpDeployTool/RemoteFileModel.h"
 
 // 可控延迟的 Mock 源：list 返回可配置结果，延迟由 blockList 门控

@@ -16,7 +16,7 @@
 #include <vector>
 #include <set>
 #include <map>
-#include "FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 #include "ui/DirCompare.h"
 
 class RemoteFileModel : public QAbstractTableModel {

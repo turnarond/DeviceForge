@@ -14,7 +14,7 @@
 #pragma once
 #include <QVector>
 #include <vector>
-#include "tools/FtpDeployTool/FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 
 enum class CompareClass { Same, Diff, OnlyLeft, OnlyRight };
 

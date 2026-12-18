@@ -4,7 +4,7 @@
 
 #include "adapter/FtpAdapter.h"
 #include "adapter/SshAdapter.h"
-#include "tools/FtpDeployTool/FtpFileInfo.h"
+#include "common/FtpFileInfo.h"
 
 #include <utility>
 #include <vector>

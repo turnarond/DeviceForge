@@ -12,7 +12,7 @@
 // FTP 协议适配器 — 封装 libcurl FTP 操作,实现 IProtocolAdapter 统一接口
 // 使用 Pimpl 模式隐藏 libcurl 实现细节
 
-struct FtpFileInfo;  // 前向声明（定义在 src/tools/FtpDeployTool/FtpFileInfo.h）
+struct FtpFileInfo;  // 前向声明（定义在 src/common/FtpFileInfo.h）
 class FtpAdapter;
 
 namespace adapter_internal {
