@@ -21,6 +21,7 @@
 #include <QDateTime>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QFileDialog>
 
 WebSocketWidget::WebSocketWidget(QWidget* parent)
     : ToolWidget(parent)
@@ -36,6 +37,8 @@ WebSocketWidget::WebSocketWidget(QWidget* parent)
             m_radioServer->setChecked(true);
             m_spinPort->setValue(h.value(QStringLiteral("port")).toInt());
             m_chkWss->setChecked(h.value(QStringLiteral("ssl")).toBool());
+            m_editCertPath->setText(h.value(QStringLiteral("certPath")).toString());
+            m_editKeyPath->setText(h.value(QStringLiteral("keyPath")).toString());
             m_editToken->setText(h.value(QStringLiteral("token")).toString());
         } else if (mode == QStringLiteral("client")) {
             m_radioClient->setChecked(true);
@@ -72,27 +75,67 @@ void WebSocketWidget::setupUi()
 
     // ========== Server 设置 ==========
     m_groupServer = new QGroupBox("Server 设置", this);
-    auto* serverLayout = new QHBoxLayout(m_groupServer);
+    auto* serverLayout = new QVBoxLayout(m_groupServer);
+    auto* serverRow = new QHBoxLayout();
 
-    serverLayout->addWidget(new QLabel("端口:", this));
+    serverRow->addWidget(new QLabel("端口:", this));
     m_spinPort = new QSpinBox(this);
     m_spinPort->setRange(1, 65535);
     m_spinPort->setValue(12345);
-    serverLayout->addWidget(m_spinPort);
+    serverRow->addWidget(m_spinPort);
 
     m_chkWss = new QCheckBox("WSS（安全模式）", this);
-    m_chkWss->setToolTip("启用 WebSocket Secure，自动生成自签名证书");
-    serverLayout->addWidget(m_chkWss);
+    m_chkWss->setToolTip("启用 WebSocket Secure，使用下方提供的证书与私钥");
+    serverRow->addWidget(m_chkWss);
 
-    serverLayout->addSpacing(8);
-    serverLayout->addWidget(new QLabel("Token:", this));
+    serverRow->addSpacing(8);
+    serverRow->addWidget(new QLabel("Token:", this));
     m_editToken = new QLineEdit(this);
     m_editToken->setPlaceholderText("可选：客户端连接须带 ?token=xxx");
     m_editToken->setClearButtonEnabled(true);
     m_editToken->setFixedWidth(170);
-    serverLayout->addWidget(m_editToken);
+    serverRow->addWidget(m_editToken);
 
-    serverLayout->addStretch();
+    serverRow->addStretch();
+    serverLayout->addLayout(serverRow);
+
+    // WSS 证书/私钥（仅 WSS 勾选时显示；Qt 不生成密钥，必须由用户提供）
+    m_sslFilesRow = new QWidget(this);
+    auto* sslRow = new QHBoxLayout(m_sslFilesRow);
+    sslRow->setContentsMargins(0, 0, 0, 0);
+
+    sslRow->addWidget(new QLabel("证书:", this));
+    m_editCertPath = new QLineEdit(this);
+    m_editCertPath->setPlaceholderText("服务端证书（PEM/DER）");
+    sslRow->addWidget(m_editCertPath, 1);
+    m_btnBrowseCert = new QPushButton("浏览...", this);
+    sslRow->addWidget(m_btnBrowseCert);
+
+    sslRow->addSpacing(8);
+    sslRow->addWidget(new QLabel("私钥:", this));
+    m_editKeyPath = new QLineEdit(this);
+    m_editKeyPath->setPlaceholderText("服务端私钥（PEM/DER，无口令）");
+    sslRow->addWidget(m_editKeyPath, 1);
+    m_btnBrowseKey = new QPushButton("浏览...", this);
+    sslRow->addWidget(m_btnBrowseKey);
+
+    m_sslFilesRow->setVisible(false);
+    serverLayout->addWidget(m_sslFilesRow);
+
+    connect(m_chkWss, &QCheckBox::toggled, m_sslFilesRow, &QWidget::setVisible);
+    connect(m_btnBrowseCert, &QPushButton::clicked, this, [this]() {
+        const QString file = QFileDialog::getOpenFileName(
+            this, "选择服务端证书", m_editCertPath->text(),
+            "证书 (*.pem *.crt *.cer *.der);;所有文件 (*)");
+        if (!file.isEmpty()) m_editCertPath->setText(file);
+    });
+    connect(m_btnBrowseKey, &QPushButton::clicked, this, [this]() {
+        const QString file = QFileDialog::getOpenFileName(
+            this, "选择服务端私钥", m_editKeyPath->text(),
+            "私钥 (*.pem *.key);;所有文件 (*)");
+        if (!file.isEmpty()) m_editKeyPath->setText(file);
+    });
+
     mainLayout->addWidget(m_groupServer);
 
     // ========== Client 设置 ==========
@@ -253,6 +296,14 @@ void WebSocketWidget::onStartClicked()
         return;
     }
 
+    // WSS 需要用户提供证书/私钥：在禁用控件前拦截，错误立即可见
+    if (m_radioServer->isChecked() && m_chkWss->isChecked()
+        && (m_editCertPath->text().trimmed().isEmpty()
+            || m_editKeyPath->text().trimmed().isEmpty())) {
+        QMessageBox::warning(this, "警告", "WSS 模式需要选择服务端证书与私钥文件");
+        return;
+    }
+
     m_btnStart->setEnabled(false);
     m_btnStop->setEnabled(true);
     m_radioServer->setEnabled(false);
@@ -262,16 +313,21 @@ void WebSocketWidget::onStartClicked()
         int port = m_spinPort->value();
         bool ssl = m_chkWss->isChecked();
         QString token = m_editToken->text().trimmed();
+        QString certPath = m_editCertPath->text().trimmed();
+        QString keyPath = m_editKeyPath->text().trimmed();
         QVariantMap v{
             {QStringLiteral("mode"), QStringLiteral("server")},
             {QStringLiteral("port"), port},
             {QStringLiteral("ssl"), ssl},
+            {QStringLiteral("certPath"), certPath},
+            {QStringLiteral("keyPath"), keyPath},
             {QStringLiteral("token"), token},
             {QStringLiteral("updated_at"), QDateTime::currentMSecsSinceEpoch()}
         };
         ConfigStore::instance().save(QStringLiteral("websocket.endpoint"),
                                      QStringLiteral("server:%1").arg(port), v);
         m_backend->setAuthToken(token.toStdString());
+        m_backend->setServerSslFiles(certPath, keyPath);
         m_backend->startServer(port, ssl);
         emit toolStatusChanged("Server 启动中...");
     } else {

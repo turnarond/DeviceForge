@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.7.1] — 2026-12-18
+
+### 修复
+
+- **主程序编译失败（P0）**：v2.7 评审提交 `9ba9e49` 引入的 Modbus/WebSocket 代码使用了 Qt 不存在的 API，导致 `DeviceForge` 目标无法编译（测试目标只编译各自被测 TU，故 `ctest` 仍全绿，掩盖了问题）。
+  - Modbus：`QObject::connect` 改以 `QModbusTcpClient` 为上下文（`ModbusBackend` 继承 `ServiceTask`，非 QObject）；单点写入改用 `QModbusClient::sendWriteRequest`（Coils count=1 → 0x05，HoldingRegisters count=1 → 0x06）；修正日志回调 `QString`→`std::string` 拼接。
+  - WebSocket：移除不存在的 `QSslKey(算法, 位长)` 构造与 `QSslCertificate::generateSelfSignedCertificate`；WSS 服务端改为加载用户提供的证书/私钥（PEM/DER，RSA/EC），校验两者匹配，缺失或非法时给出可执行错误并中止启动。
+  - 新增 `tst_websocket_ssl`（证书/私钥空路径、文件不存在、内容非法、组合错误），测试目标共 16 个。
+- **发布产物不可复现**：`build/Release/DeviceForge.exe`（2026-08-18 22:18）早于合并提交 `cce8013`（2026-08-19 07:54），且修复前 HEAD 不可编译；v2.7.0 安装包需在修复后重建并重新校验。
+
 ## [2.7.0] — 2026-08-19
 
 ### UX 收尾（feature/ux-finish）

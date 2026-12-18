@@ -13,6 +13,7 @@
  */
 
 #include "WebSocketBackend.h"
+#include "WebSocketSslConfig.h"
 #include <lwlog/lwlog.h>
 #include <thread>
 #include <chrono>
@@ -79,19 +80,19 @@ void WebSocketBackend::startServer(int port, bool sslMode)
     m_server = new QWebSocketServer("DeviceForge WebSocket Server", qSslMode);
 
     if (sslMode) {
-        // 生成自签名证书（测试用途，客户端会提示证书不受信任）
-        QSslKey sslKey(QSsl::Rsa, QSsl::Pem, QSsl::PrivateKey, QByteArray(), 2048);
-        QSslCertificate sslCert = QSslCertificate::generateSelfSignedCertificate(sslKey);
-        if (!sslKey.isNull() && !sslCert.isNull()) {
-            QSslConfiguration sslConfig = QSslConfiguration::defaultConfiguration();
-            sslConfig.setLocalCertificate(sslCert);
-            sslConfig.setPrivateKey(sslKey);
-            m_server->setSslConfiguration(sslConfig);
-            if (m_logCb) m_logCb("[Server] WSS 模式：已生成自签名证书（测试用，客户端需信任该证书）");
-        } else {
-            if (m_errorCb) m_errorCb("自签名证书生成失败，WSS 客户端连接将无法建立");
-            if (m_logCb) m_logCb("[Server] WSS 模式：自签名证书生成失败");
+        // 证书由用户提供（Qt 只能解析证书/私钥，不能生成密钥或签发证书）
+        const WebSocketSslLoadResult ssl =
+            loadWebSocketServerSslConfig(m_sslCertPath, m_sslKeyPath);
+        if (!ssl.ok) {
+            if (m_errorCb) m_errorCb(ssl.error.toStdString());
+            if (m_logCb) m_logCb("[Server] WSS 启动中止：" + ssl.error.toStdString());
+            delete m_server;
+            m_server = nullptr;
+            m_isRunning = false;
+            return;
         }
+        m_server->setSslConfiguration(ssl.config);
+        if (m_logCb) m_logCb("[Server] WSS 模式：已加载证书 " + m_sslCertPath.toStdString());
     }
 
     QHostAddress bindAddr(m_bindAddress);

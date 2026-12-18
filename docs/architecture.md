@@ -136,4 +136,4 @@ NetRelayTool 是一个透明中继代理：数据生产者（TCP/UDP 客户端�
 ## 测试
 
 - **tst_nrec**（`tests/`，QtTest + CTest，仅 CMake 构建）：项目首个单元测试目标，覆盖 `.nrec` 录制往返、坏 magic / 坏版本 / 超长 length / 截断文件拒绝、回放上行端到端。运行：`ctest -C Release -R tst_nrec`。
-- 另有 7 个测试目标，共 **8 个**：**tst_updatechecker**（OTA 更新检查）、**tst_dpapi_crypto**（DPAPI 加解密）、**tst_config_store**（ConfigStore SQLite 持久化）、**tst_opcua_encode** / **tst_opcua_loopback**（OPC UA 编解码与进程内环回）、**tst_sftp_plan**（SFTP 上传规划纯逻辑）、**tst_deploy_loop**（部署循环）。全部运行：`ctest -C Release --output-on-failure`。
+- 另有 15 个测试目标，共 **16 个**（QtTest + CTest，完整清单以 `tests/CMakeLists.txt` 为准）。全部运行：`ctest -C Release --output-on-failure`。

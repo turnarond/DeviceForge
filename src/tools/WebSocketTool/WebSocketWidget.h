@@ -61,6 +61,11 @@ private:
     QGroupBox*       m_groupClient    = nullptr;
     QSpinBox*        m_spinPort       = nullptr;
     QCheckBox*       m_chkWss         = nullptr;
+    QWidget*         m_sslFilesRow    = nullptr;
+    QLineEdit*       m_editCertPath   = nullptr;
+    QLineEdit*       m_editKeyPath    = nullptr;
+    QPushButton*     m_btnBrowseCert  = nullptr;
+    QPushButton*     m_btnBrowseKey   = nullptr;
     QLineEdit*       m_editToken      = nullptr;
     QLineEdit*       m_editUrl        = nullptr;
     QCheckBox*       m_chkTrustCert   = nullptr;

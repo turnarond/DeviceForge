@@ -39,7 +39,9 @@ QModbusTcpClient* ModbusBackend::getOrCreateClient(const QString& ip, int port)
     m_clients[key] = client;
 
     // 状态/错误信号只在客户端创建处挂一次，避免每次读取未连接时重复累加 stateChanged
-    QObject::connect(client, &QModbusDevice::stateChanged, this,
+    // 上下文必须是 QObject：ModbusBackend 继承 ServiceTask（非 QObject），
+    // 用 client 作上下文，连接随 client 销毁自动断开。
+    QObject::connect(client, &QModbusDevice::stateChanged, client,
         [this, key](QModbusDevice::State state) {
             if (state != QModbusDevice::ConnectedState) return;
             auto it = m_pendingActions.find(key);
@@ -48,7 +50,7 @@ QModbusTcpClient* ModbusBackend::getOrCreateClient(const QString& ip, int port)
             m_pendingActions.erase(it);
             entry.action(m_clients.value(key));
         });
-    QObject::connect(client, &QModbusDevice::errorOccurred, this,
+    QObject::connect(client, &QModbusDevice::errorOccurred, client,
         [this, key](QModbusDevice::Error error) {
             if (error == QModbusDevice::NoError) return;
             auto it = m_pendingActions.find(key);
@@ -161,14 +163,11 @@ void ModbusBackend::writeRegister(const std::string& device, int slaveId,
     getOrCreateClient(QString::fromStdString(device), port);
 
     auto doWrite = [=](QModbusTcpClient* c) {
-        QModbusReply* reply = nullptr;
-        if (regType == QModbusDataUnit::Coils) {
-            // 线圈：非零 → ON (0xFF00)，零 → OFF (0x0000)；函数码 0x05
-            reply = c->sendWriteSingleCoil(slaveId, addr, value != 0);
-        } else {
-            // 寄存器：函数码 0x06
-            reply = c->sendWriteSingleRegister(slaveId, addr, value);
-        }
+        // 单点写入统一走 sendWriteRequest：Qt 按类型/数量编码函数码
+        // （Coils 且 count=1 → 0x05，HoldingRegisters 且 count=1 → 0x06）。
+        QModbusDataUnit unit(regType, addr, 1);
+        unit.setValue(0, regType == QModbusDataUnit::Coils ? (value != 0 ? 1 : 0) : value);
+        QModbusReply* reply = c->sendWriteRequest(unit, slaveId);
         if (!reply) {
             if (m_resultCb) m_resultCb(device, {}, 0, "Modbus 写入请求发送失败");
             return;
@@ -179,7 +178,7 @@ void ModbusBackend::writeRegister(const std::string& device, int slaveId,
                 if (m_logCb) m_logCb(err.toStdString());
                 if (m_resultCb) m_resultCb(device, {}, 0, err.toStdString());
             } else {
-                if (m_logCb) m_logCb("写入成功: " + QString::fromStdString(device));
+                if (m_logCb) m_logCb("写入成功: " + device);
                 if (m_resultCb) m_resultCb(device, {}, 0, "");
             }
             reply->deleteLater();

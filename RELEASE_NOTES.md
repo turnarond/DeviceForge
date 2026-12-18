@@ -1,4 +1,19 @@
-# DeviceForge v2.1.0 Release Notes
+# DeviceForge Release Notes
+
+## v2.7.1 — 2026-12-18
+
+主程序编译修复与 WSS 证书改造（P0）。
+
+- 修复 v2.7 评审引入的主程序编译失败：Modbus 的 connect 上下文、单点写入 API 与日志字符串拼接；WebSocket 使用了 Qt 不存在的密钥/证书生成 API。
+- WSS 服务端改为使用你提供的证书与私钥（PEM/DER，RSA/EC），启动时校验匹配并给出可执行错误；不再声称“自动生成”。
+- 新增 `tst_websocket_ssl`，CTest 目标 16 个，全量通过。
+- 重新构建发布产物：旧 v2.7.0 包早于合并提交、无法由当前源码复现，请使用 v2.7.1。
+
+> 完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+
+---
+
+## 历史：v2.1.0 Release Notes
 
 > 2026-07-10 · [完整变更日志](CHANGELOG.md) · [路线图](ROADMAP.md)
 

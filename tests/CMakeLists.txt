@@ -233,6 +233,21 @@ if(_qt_bin_dir)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
 endif()
 
+# --- WebSocket 服务端 TLS 配置加载（证书/私钥文件校验，纯本地）---
+add_executable(tst_websocket_ssl
+    websocket/tst_websocket_ssl.cpp
+    ${CMAKE_SOURCE_DIR}/src/tools/WebSocketTool/WebSocketSslConfig.cpp
+)
+target_include_directories(tst_websocket_ssl PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+target_link_libraries(tst_websocket_ssl PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+add_test(NAME tst_websocket_ssl COMMAND tst_websocket_ssl)
+if(_qt_bin_dir)
+    set_tests_properties(tst_websocket_ssl PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
+
 # --- Telnet 超时/免认证逻辑测试（本地 QTcpServer，不连外部设备）---
 # 注：编译 TelnetAdapter.cpp（Pimpl 实现），链接 lwcommunicate（LWTcpClient，
 #     INTERFACE 拉入 lwcomm/lwlog/lwevent）+ lwlog；TcpServer 握手由内核完成，

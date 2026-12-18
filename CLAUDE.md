@@ -39,7 +39,7 @@ cmake --build . --config Release
 .\Release\DeviceForge.exe
 ```
 
-> **注意**：CMake `project()` 名与可执行目标均为 `DeviceForge`（见 `CMakeLists.txt`，`project(DeviceForge VERSION 2.7.0 ...)` + `qt_add_executable(DeviceForge ...)`），产物是 `DeviceForge.exe`。VS/vcxproj 工程已删除（2026-08-01），CMake 是唯一构建系统，产物名不再有二义性。
+> **注意**：CMake `project()` 名与可执行目标均为 `DeviceForge`（见 `CMakeLists.txt`，`project(DeviceForge VERSION 2.7.1 ...)` + `qt_add_executable(DeviceForge ...)`），产物是 `DeviceForge.exe`。VS/vcxproj 工程已删除（2026-08-01），CMake 是唯一构建系统，产物名不再有二义性。
 
 ### 测试（CTest）
 
@@ -93,7 +93,7 @@ GitHub Actions（`.github/workflows/msbuild.yml`，workflow 名为 "CMake Build"
 
 ## 代码架构
 
-### 架构状态：DeviceForge (DeployMaster 2.0) Phase 0-2 完成，当前版本 2.7.0
+### 架构状态：DeviceForge (DeployMaster 2.0) Phase 0-2 完成，当前版本 2.7.1
 
 项目已完成从 MVP+EventBus 单体架构到 **lwserverbase 服务核 + Qt Widget 壳** 双层架构的基础设施搭建 + 主要 Tool 迁移 + 安全加固 + 配置持久化 + FTP 双栏重构 + 布局现代化 + v2.5 功能补完 + SylixOS 适配 + v2.6 SFTP 批量部署 + 双栏面板模块化（FileBrowserPanel/IFileSource，2026-08）+ v2.7 UX 收尾（远程异步化/面板源选择器/系统拖入，2026-08）。
 
@@ -130,7 +130,7 @@ GitHub Actions（`.github/workflows/msbuild.yml`，workflow 名为 "CMake Build"
 **v2.7.0 全量健康评审修复（2026-08-19，fix/v2.7-review，21 项）**：
 - **ModbusTool**：寄存器类型映射修复（Critical——Holding 此前发 0x02 读错存储区）、设备列表注入修复（bindDevices 全仓无调用方，读取路径实际无目标设备；Widget 读/写前从 ConfigStore device.list 同源同步）、异常码中文展示（0x01-0x0B + errorString 红色行）、写入对话框接通（0x06 寄存器 / 0x05 线圈，设备下拉）、连接失败 errorOccurred 上报 + stateChanged 一次性连接、上限按类型（Holding/Input 125、Coils/Discrete 2000）
 - **Telnet**：空超时假成功修复（Critical——无响应报「响应超时」）、提示驱动登录（login:/Password: 等待 + 「incorrect」立即断开；无认证服务器跳过认证向后兼容）、取消 100ms 内中断在途命令（原阻塞 300s）、QSettings → ConfigStore（telnet.prefs/securityWarning）、状态色双主题 QSS（QLabel state 属性）
-- **WebSocket**：WSS 服务端自签名证书（RSA 2048 自动生成）、Token 认证接线（Server 设置区输入框 + ConfigStore 明文）、pubsub 消息进日志、首冒号切分（Client TOPIC 同款修复）、UNSUBSCRIBE + 退订按钮、stopClient 先断开再删除
+- **WebSocket**：WSS 服务端证书（用户提供 PEM/DER 证书与私钥，校验匹配；2026-12-18 修复：原“自动生成”实现调用了 Qt 不存在的 API，从未编译通过）、Token 认证接线（Server 设置区输入框 + ConfigStore 明文）、pubsub 消息进日志、首冒号切分（Client TOPIC 同款修复）、UNSUBSCRIBE + 退订按钮、stopClient 先断开再删除
 - **NetRelay**：TCP 写背压（64KB 读缓冲 / 1MB 暂停 / 512KB 滞回恢复）、会话树 O(1) 索引
 - **Ssh**：静态 known-hosts QSet 加互斥锁（并发数据竞争）
 - 测试：新增 tst_modbus_mapping + tst_telnet_timeout；回归 15 目标全过
@@ -381,7 +381,7 @@ DeviceForge.cpp              ToolHost (桥接层)          IProtocolAdapter
 
 - **密码持久化（v2.3.0）**：FTP 凭证密码可通过 DPAPI 加密后持久化到 SQLite（ConfigStore + DpapiCrypto）；若未启用加密或非 Windows 平台，密码不持久化，每次启动需手动输入
 
-- **测试现状**：已有 15 个 QtTest/CTest 目标（tst_nrec / tst_updatechecker / tst_dpapi_crypto / tst_config_store / tst_opcua_encode / tst_opcua_loopback / tst_sftp_plan / tst_deploy_loop / tst_remote_model / tst_theme / tst_file_source / tst_panel_async / tst_qss_pixels / tst_modbus_mapping / tst_telnet_timeout），覆盖 NetRelay 录制回放、OTA 更新检查、DPAPI 加解密、ConfigStore 持久化、OPC UA 编解码、SFTP 上传规划、部署循环、远程列表排序、主题映射、文件源抽象、面板异步加载（竞态/重连/源选择器/UAF 定向回归）、双主题像素验证、Modbus 寄存器映射与上限、Telnet 空超时失败断言。Phase 0-1 设计规划的单元测试（FtpAdapter/TelnetAdapter/ToolRegistry/DeviceBusWidget）尚未补充，计划在后续迁移时同步完善
+- **测试现状**：已有 16 个 QtTest/CTest 目标（tst_nrec / tst_updatechecker / tst_dpapi_crypto / tst_config_store / tst_opcua_encode / tst_opcua_loopback / tst_sftp_plan / tst_deploy_loop / tst_remote_model / tst_theme / tst_file_source / tst_panel_async / tst_qss_pixels / tst_modbus_mapping / tst_telnet_timeout / tst_websocket_ssl），覆盖 NetRelay 录制回放、OTA 更新检查、DPAPI 加解密、ConfigStore 持久化、OPC UA 编解码、SFTP 上传规划、部署循环、远程列表排序、主题映射、文件源抽象、面板异步加载（竞态/重连/源选择器/UAF 定向回归）、双主题像素验证、Modbus 寄存器映射与上限、Telnet 空超时失败断言、WebSocket 服务端 TLS 证书加载失败路径。Phase 0-1 设计规划的单元测试（FtpAdapter/TelnetAdapter/ToolRegistry/DeviceBusWidget）尚未补充，计划在后续迁移时同步完善
 
 - **深色主题色板**（darkstyle.qss，2026-07-09 重构为「琴色是动词」体系）：
   - 背景底层: #0B0E14 | 面板/容器: #141820 | 输入凹槽: #0E1219 | 次按钮凸面: #232A36

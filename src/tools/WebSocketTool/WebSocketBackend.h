@@ -65,6 +65,9 @@ public:
     void setBindAddress(const QString& addr) { m_bindAddress = addr; }
     void setAuthToken(const std::string& tok) { m_authToken = tok; }
     void setIgnoreSslErrors(bool ignore) { m_ignoreSslErrors = ignore; }  // Client 模式信任自签名证书（测试用）
+    // Server WSS 模式：用户提供的证书/私钥文件（PEM/DER），缺失时启动失败并报错
+    void setServerSslFiles(const QString& certPath, const QString& keyPath)
+    { m_sslCertPath = certPath; m_sslKeyPath = keyPath; }
 
     // 回调设置（由 Widget 调用，跨线程安全）
     using LogCallback = std::function<void(const std::string&)>;
@@ -119,6 +122,8 @@ private:
     QString m_bindAddress = "127.0.0.1";
     std::string m_authToken;
     bool m_ignoreSslErrors = false;   // Client 忽略 TLS 证书校验（信任自签名证书）
+    QString m_sslCertPath;           // Server WSS 证书文件
+    QString m_sslKeyPath;            // Server WSS 私钥文件
 
     std::vector<DeviceInfo> m_devices;
     AuthInfo m_auth;
