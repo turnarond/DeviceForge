@@ -29,7 +29,7 @@
 #include <QDir>
 #include <QUuid>
 
-#include "app/ThemeTokens.h"
+#include "ui/ThemeTokens.h"
 #include "config/ConfigStore.h"
 #include "device/DeviceProfile.h"
 #include "device/DeviceRegistry.h"

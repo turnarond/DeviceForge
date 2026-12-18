@@ -15,7 +15,7 @@
  */
 
 #include "FtpDeployWidget.h"
-#include "app/ThemeTokens.h"
+#include "ui/ThemeTokens.h"
 #include "FtpDeployBackend.h"
 #include "MultiProgressWidget.h"
 #include "DeployReport.h"
