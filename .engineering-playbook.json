@@ -1,0 +1,9 @@
+{
+  "name": "DeviceForge",
+  "skillVersion": "0.3.0",
+  "scriptsVersion": "0.3.0",
+  "profiles": [
+    "cpp"
+  ],
+  "adoptedAt": "2026-12-18"
+}
