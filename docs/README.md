@@ -48,5 +48,6 @@
 | UI 冒烟 | 启动/主窗口/退出验证 | `tools/devtools/smoke.py` |
 | SylixOS FTP 三禁静态守卫 | `FtpAdapter.cpp` 每条 libcurl 腿的 EPSV/MULTICWD/QUOTE 绝对路径单源保证（#59） | `tools/devtools/ftpguard.py` |
 | 旧色值静态守卫 | `src/` 下 .qss/.cpp/.h 不得残留 Instrument 之前的旧色值（视觉语言重构） | `tools/devtools/theme_guard.py` |
+| 分层守卫 | 禁止非 Tool 层反向依赖 `src/tools/`（退出码 0/1/2/3） | `tools/devtools/layer_guard.py` |
 | 单元测试 | C++ QtTest/CTest | `tests/`（`ctest -C Release`） |
 | 工具集测试 | Python unittest | `tools/tests/` |
