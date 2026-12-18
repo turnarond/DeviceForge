@@ -42,6 +42,15 @@ class LayerGuardTest(unittest.TestCase):
         code, _ = layer_guard.check(self.root, known_edges={})
         self.assertEqual(code, layer_guard.EXIT_VIOLATION)
 
+    def test_utf8_bom_first_line_include(self):
+        path = self.root / "src" / "ui" / "bom.cpp"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'\xef\xbb\xbf#include "tools/FtpDeployTool/FtpFileInfo.h"\n')
+        code, report = layer_guard.check(self.root, known_edges={})
+        self.assertEqual(code, layer_guard.EXIT_VIOLATION)
+        self.assertEqual(report["violations"][0]["file"], "src/ui/bom.cpp")
+        self.assertEqual(report["violations"][0]["line"], 1)
+
     def test_missing_scan_dir(self):
         code, _ = layer_guard.check(self.root, [self.root / "src" / "nope"], known_edges={})
         self.assertEqual(code, layer_guard.EXIT_MISSING_TARGET)

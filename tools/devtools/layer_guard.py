@@ -69,7 +69,7 @@ def check(root: Path, scan=None, known_edges=None) -> tuple[int, dict]:
     for path in files:
         rel = _rel(path, root)
         for lineno, line in enumerate(
-            path.read_text(encoding="utf-8", errors="replace").splitlines(), 1
+            path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1
         ):
             match = INCLUDE_RE.match(line)
             if not match:
