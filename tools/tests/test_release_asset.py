@@ -42,3 +42,17 @@ class ReleaseAssetTest(unittest.TestCase):
         text = ra.format_sha256sums("File.zip", HEX)
         errors = ra.check_release_assets(["File.zip", "SHA256SUMS"], text, "File.zip", "b"*64)
         self.assertTrue(any("不匹配" in e for e in errors))
+
+    def test_asset_names_from_json_object(self):
+        text = '{"assets":[{"name":"a.zip"},{"name":"SHA256SUMS"}]}'
+        self.assertEqual(ra.asset_names_from_json(text), ["a.zip", "SHA256SUMS"])
+
+    def test_asset_names_from_json_empty(self):
+        self.assertEqual(ra.asset_names_from_json('{"assets":[]}'), [])
+
+    def test_asset_names_from_json_bare_list(self):
+        self.assertEqual(ra.asset_names_from_json('[{"name":"x"}]'), ["x"])
+
+    def test_asset_names_from_json_skips_invalid_entries(self):
+        text = '{"assets":[{"name":"a.zip"},{"other":1},{"name":2},"junk"]}'
+        self.assertEqual(ra.asset_names_from_json(text), ["a.zip"])

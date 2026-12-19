@@ -70,6 +70,25 @@ def parse_sha256sums(text: str, name: str) -> str:
     return found[0]
 
 
+def asset_names_from_json(text: str) -> List[str]:
+    """从 ``gh release view --json assets`` 输出提取资产名。
+
+    主形态是对象 ``{"assets": [{"name": ...}]}``（gh 实测输出）；裸列表作防御兼容。
+    条目缺 ``name`` 或 ``name`` 非字符串时跳过。
+    """
+    data = json.loads(text or "[]")
+    items = data.get("assets", []) if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        return []
+    names: List[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            name = item.get("name")
+            if isinstance(name, str):
+                names.append(name)
+    return names
+
+
 def check_release_assets(asset_names: List[str], sums_text: str, zip_name: str,
                          local_digest: Optional[str] = None) -> List[str]:
     """校验 Release 资产集合与清单；返回错误列表（空列表即通过）。"""
@@ -119,7 +138,7 @@ def _asset_names(tag: str) -> List[str]:
     proc = _run_gh(["release", "view", tag, "--json", "assets"])
     if proc.returncode != 0:
         raise RuntimeError(f"gh release view 失败: {proc.stderr.strip() or proc.stdout.strip()}")
-    return [item.get("name", "") for item in json.loads(proc.stdout or "[]")]
+    return asset_names_from_json(proc.stdout)
 
 
 def _sums_path(zip_path: Path, out_path: Optional[Path]) -> Path:
