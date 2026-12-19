@@ -60,6 +60,7 @@
 7. **打 tag**：`git tag -a vX.Y.Z -m "vX.Y.Z (YYYY-MM-DD)：<变更摘要或指向 CHANGELOG>"`（annotated tag）
 8. 发布：建 GitHub Release（与 tag 同名；标题+正文**从 `RELEASE_NOTES.md` 对应节逐字抽取**，不另写一份对外文本，防止两处漂移）
 9. **挂发布包**：MINOR/MAJOR **必须**把 `DeviceForge-vX.Y.Z-win64.zip` 作为 **Release 资产**上传（`gh release upload vX.Y.Z <zip>`）；PATCH 可不挂。
+   - **同时上传 `SHA256SUMS` 并复验**：`python tools/devtools/release_asset.py --zip <zip>` 生成清单 → `gh release upload vX.Y.Z <zip> SHA256SUMS --clobber` → `python tools/devtools/release_asset.py --check vX.Y.Z --zip <zip>`。OTA 客户端缺清单即拒绝更新，清单与包不一致同样拒绝。
    - 依据（实测）：workflow artifact **90 天后过期**——v2.15.0 的包到期时间 2027-01-18，而 Release 永久存在；只留 artifact 等于 90 天后版本页上没有任何可下载物。
    - 现状：包在 CI 的 artifact 里，需人工下载后上传。**把这一步自动化进 workflow 要给它 `contents: write` 权限**（现为 `read`），属 CI 权限变更，需单独评审后再做。
 
@@ -82,6 +83,7 @@
 | 7 | GitHub Release 正文与 `RELEASE_NOTES.md` 同源 | 逐字比对（脚本 `read==live`） |
 | 8 | tag 已打（annotated） | `git tag -n` |
 | 9 | 发布包已挂 Release 资产（MINOR/MAJOR 必挂） | `gh release view vX.Y.Z --json assets` |
+| 9b | `SHA256SUMS` 已挂且与 zip 一致 | `release_asset.py --check vX.Y.Z --zip <zip>` |
 | 10 | 发布包完整 | 包内容清单 |
 
 ## 6. 版本历史记录

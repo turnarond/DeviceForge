@@ -11,6 +11,8 @@
 #include "lwserverbase/core/ServiceTask.h"
 #include "UpdateTypes.h"
 #include <curl/curl.h>
+#include <QByteArray>
+#include <QString>
 #include <functional>
 #include <string>
 #include <atomic>
@@ -65,11 +67,21 @@ private:
     bool downloadZip(const ReleaseInfo& info, std::string& errorOut);
     bool extractZip(const std::string& zipPath, const std::string& destDir,
                     std::string& errorOut);
+    // 下载 SHA256SUMS 文本（64KB 上限），供 fetchReleaseInfo 解析期望哈希
+    bool fetchSha256Sums(const ReleaseInfo& info, std::string& sumsText,
+                         std::string& errorOut);
     void setState(UpdateState s);
     void reportError(const std::string& msg);
 
+    // 下载结果：写回调内累加的 SHA256 与实际字节数
+    struct DownloadResult { QByteArray sha256Hex; qint64 bytes = 0; };
+    // 下载到文件：QFile 路径 + 写回调（SHA256/上限）+ 取消/HTTP 码检查
+    bool downloadToFile(const std::string& url, const QString& path, qint64 maxBytes,
+                        DownloadResult* result, std::string& errorOut);
+
     // libcurl 回调
     static size_t curlWriteCb(void* ptr, size_t size, size_t nmemb, void* userdata);
+    static size_t curlDownloadWriteCb(void* ptr, size_t size, size_t nmemb, void* userdata);
     static int curlProgressCb(void* clientp, curl_off_t dltotal, curl_off_t dlnow,
                               curl_off_t ultotal, curl_off_t ulnow);
 

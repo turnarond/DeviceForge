@@ -9,6 +9,9 @@
  */
 #include <QtTest/QtTest>
 #include "updater/UpdateTypes.h"
+#include "updater/UpdateAssetLookup.h"
+#include "updater/UpdaterJson.h"
+#include "updater/UpdateSafety.h"
 
 class TstUpdateChecker : public QObject {
     Q_OBJECT
@@ -92,6 +95,117 @@ private slots:
         QVERIFY(info.downloadUrl.empty());
         QCOMPARE(info.assetSize, (int64_t)0);
         QVERIFY(!info.isNewer);  // 默认 false
+        QVERIFY(info.sha256SumsUrl.empty());
+        QVERIFY(info.sha256.empty());
+    }
+
+    void assetLookup_exactMatch() {
+        std::vector<ReleaseAsset> assets{
+            {"SHA256SUMS.txt", "u1", 10, "text/plain"},
+            {"SHA256SUMS", "u2", 20, "text/plain"},
+        };
+        ReleaseAsset out;
+        QVERIFY(findAssetByNameExact(assets, "SHA256SUMS", out));
+        QCOMPARE(out.url, std::string("u2"));
+    }
+    void assetLookup_noSubstringMatch() {
+        std::vector<ReleaseAsset> assets{{"SHA256SUMS.txt", "u1", 10, "text/plain"}};
+        ReleaseAsset out;
+        QVERIFY(!findAssetByNameExact(assets, "SHA256SUMS", out));
+    }
+    void assetLookup_caseSensitive() {
+        std::vector<ReleaseAsset> assets{{"SHA256SUMS", "u1", 10, "text/plain"}};
+        ReleaseAsset out;
+        QVERIFY(!findAssetByNameExact(assets, "sha256sums", out));
+    }
+    void assetLookup_emptyList() {
+        std::vector<ReleaseAsset> assets;
+        ReleaseAsset out;
+        QVERIFY(!findAssetByNameExact(assets, "SHA256SUMS", out));
+    }
+    void jsonUnescape_backslashes() {
+        QCOMPARE(unescapeJsonString("C:\\\\dir\\\\file.exe"),
+                 std::string("C:\\dir\\file.exe"));
+    }
+    void jsonUnescape_quotesAndNewlines() {
+        QCOMPARE(unescapeJsonString("a\\\"b\\nc"), std::string("a\"b\nc"));
+    }
+    void jsonUnescape_unknownEscapePreserved() {
+        QCOMPARE(unescapeJsonString("a\\u1234b"), std::string("a\\u1234b"));
+    }
+    void archive_validEntries() {
+        QList<ArchiveEntry> e{{"a.txt", 10, false}, {"dir/b.bin", 20, false}, {"dir", 0, true}};
+        QString err;
+        QVERIFY(validateArchiveEntries(e, 200, 200LL*1024*1024, 200LL*1024*1024, err));
+    }
+    void archive_tooManyFiles() {
+        QList<ArchiveEntry> e;
+        for (int i = 0; i < 201; ++i) e.append({QStringLiteral("f%1").arg(i), 1, false});
+        QString err;
+        QVERIFY(!validateArchiveEntries(e, 200, 200LL*1024*1024, 200LL*1024*1024, err));
+        QVERIFY(err.contains(QStringLiteral("条目数")));
+    }
+    void archive_totalTooLarge() {
+        QList<ArchiveEntry> e{{"a", 60, false}, {"b", 60, false}};
+        QString err;
+        QVERIFY(!validateArchiveEntries(e, 200, 100, 100, err));
+        QVERIFY(err.contains(QStringLiteral("总大小")));
+    }
+    void archive_singleTooLarge() {
+        QList<ArchiveEntry> e{{"a", 101, false}};
+        QString err;
+        QVERIFY(!validateArchiveEntries(e, 200, 1000, 100, err));
+        QVERIFY(err.contains(QStringLiteral("单文件")));
+    }
+    void archive_rejectsMaliciousNames_data() {
+        QTest::addColumn<QString>("name");
+        QTest::newRow("absolute") << QStringLiteral("/evil");
+        QTest::newRow("traversal") << QStringLiteral("../evil");
+        QTest::newRow("driveRelative") << QStringLiteral("C:evil");
+        QTest::newRow("unc") << QStringLiteral("\\\\host\\share\\evil");
+        QTest::newRow("ads") << QStringLiteral("a.txt:stream");
+        QTest::newRow("trailingDot") << QStringLiteral("evil.");
+        QTest::newRow("device") << QStringLiteral("CON");
+    }
+    void archive_rejectsMaliciousNames() {
+        QFETCH(QString, name);
+        QList<ArchiveEntry> e{{name, 1, false}};
+        QString err;
+        QVERIFY(!validateArchiveEntries(e, 200, 1000, 1000, err));
+    }
+    void sums_parsesEntry() {
+        const std::string text = std::string(64, 'a') + "  File.zip\n";
+        std::string hex, err;
+        QVERIFY(parseSha256Sums(text, "File.zip", hex, err));
+        QCOMPARE(hex, std::string(64, 'a'));
+    }
+    void sums_missingEntryFails() {
+        std::string hex, err;
+        QVERIFY(!parseSha256Sums("", "File.zip", hex, err));
+        QVERIFY(!err.empty());
+    }
+    void sums_duplicateFails() {
+        const std::string text = std::string(64, 'a') + "  File.zip\n" + std::string(64, 'b') + "  File.zip\n";
+        std::string hex, err;
+        QVERIFY(!parseSha256Sums(text, "File.zip", hex, err));
+    }
+    void sums_uppercaseHexNormalized() {
+        const std::string text = std::string(64, 'A') + "  File.zip\n";
+        std::string hex, err;
+        QVERIFY(parseSha256Sums(text, "File.zip", hex, err));
+        QCOMPARE(hex, std::string(64, 'a'));
+    }
+    void sums_malformedLineWhitespaceAfterHash() {
+        const std::string text = std::string(64, 'a') + "  \n";
+        std::string hex, err;
+        QVERIFY(!parseSha256Sums(text, "File.zip", hex, err));
+        QVERIFY(!err.empty());
+    }
+    void sums_crlfParsesEntry() {
+        const std::string text = std::string(64, 'b') + "  File.zip\r\n";
+        std::string hex, err;
+        QVERIFY(parseSha256Sums(text, "File.zip", hex, err));
+        QCOMPARE(hex, std::string(64, 'b'));
     }
 };
 

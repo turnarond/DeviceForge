@@ -6,6 +6,9 @@
     python tools/devtools/cli.py smoke <exe> [--timeout 秒] [--title 标题]
     python tools/devtools/cli.py ftpguard [--source <cpp>] [--assembler <名>]
     python tools/devtools/cli.py layerguard [--root <dir>] [--json]
+    python tools/devtools/cli.py release-asset --zip <zip> [--out <SHA256SUMS>]
+    python tools/devtools/cli.py release-asset --check <tag> [--zip <zip>]
+    python tools/devtools/cli.py release-asset --upload <tag> --zip <zip>
 """
 import os
 import sys
@@ -15,7 +18,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import argparse  # noqa: E402
 
-from devtools import ftpguard, layer_guard, smoke, theme_guard, versioncheck  # noqa: E402
+from devtools import (  # noqa: E402
+    ftpguard,
+    layer_guard,
+    release_asset,
+    smoke,
+    theme_guard,
+    versioncheck,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,6 +58,13 @@ def build_parser() -> argparse.ArgumentParser:
     lg.add_argument("--root", default=".", help="仓库根目录（默认当前目录）")
     lg.add_argument("--json", action="store_true", help="JSON 输出")
 
+    ra = sub.add_parser("release-asset",
+                        help="发布资产：生成/校验/上传 zip + SHA256SUMS（OTA 可信链发布侧）")
+    ra.add_argument("--zip", help="portable zip 路径")
+    ra.add_argument("--check", metavar="TAG", help="校验 GitHub Release 资产")
+    ra.add_argument("--upload", metavar="TAG", help="上传资产到 GitHub Release")
+    ra.add_argument("--out", help="SHA256SUMS 路径（默认与 zip 同目录）")
+
     return ap
 
 
@@ -66,6 +83,13 @@ def main(argv: list = None) -> int:
     if args.command == "layerguard":
         lg_argv = ["--root", args.root] + (["--json"] if args.json else [])
         return layer_guard.main(lg_argv)
+    if args.command == "release-asset":
+        ra_argv = []
+        for flag, value in (("--zip", args.zip), ("--check", args.check),
+                            ("--upload", args.upload), ("--out", args.out)):
+            if value:
+                ra_argv += [flag, value]
+        return release_asset.main(ra_argv)
     return 2
 
 

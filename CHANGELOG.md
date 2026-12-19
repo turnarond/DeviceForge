@@ -6,6 +6,7 @@
 
 - **分层边界重构**：`FtpFileInfo` → `src/common/`、`FtpListParser` → `src/adapter/`、`ThemeTokens` 与 `RemoteFileModel` → `src/ui/`；`ui/adapter/transfer` 对 `tools/` 的反向依赖与 `ui` 对 `app/` 的依赖归零。行为零变化。
 - **分层守卫**：新增 `tools/devtools/layer_guard.py`（退出码 0/1/2/3、零证据即失败、基线双向校验、BOM 容错）；后续加固覆盖 `# include`、反斜杠路径、`ui → app` 规则与子集扫描的基线语义。
+- **OTA 可信链发布工具**：新增 `tools/devtools/release_asset.py`（生成/校验/上传 zip + `SHA256SUMS`，同名冲突与大小写归一，缺包/缺清单/哈希不匹配即非零退出）并接入 `cli.py release-asset`；发布文档同步要求上传清单并用 `--check` 复验。
 
 ### 文件管理（v2.18 候选）
 
