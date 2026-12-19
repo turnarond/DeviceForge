@@ -1,14 +1,15 @@
 ﻿# Changelog
 
-## [未发布]
+## [2.18.0] — 2026-12-19
 
 ### 工程（内部）
 
 - **分层边界重构**：`FtpFileInfo` → `src/common/`、`FtpListParser` → `src/adapter/`、`ThemeTokens` 与 `RemoteFileModel` → `src/ui/`；`ui/adapter/transfer` 对 `tools/` 的反向依赖与 `ui` 对 `app/` 的依赖归零。行为零变化。
 - **分层守卫**：新增 `tools/devtools/layer_guard.py`（退出码 0/1/2/3、零证据即失败、基线双向校验、BOM 容错）；后续加固覆盖 `# include`、反斜杠路径、`ui → app` 规则与子集扫描的基线语义。
 - **OTA 可信链发布工具**：新增 `tools/devtools/release_asset.py`（生成/校验/上传 zip + `SHA256SUMS`，同名冲突与大小写归一，缺包/缺清单/哈希不匹配即非零退出）并接入 `cli.py release-asset`；发布文档同步要求上传清单并用 `--check` 复验。
+- **OTA 客户端可信链**：下载后按 `SHA256SUMS` 校验（缺失/重复/无条目/不匹配一律拒绝安装）；写回调内强制下载上限（不依赖服务器 Content-Length）；解压前预检条目数与声明大小，超限不落盘；非 ASCII 路径改用 `QFile`/宽字符（含 manifest、进程快照、`CreateProcessW`）；回滚改为真正还原，失败时如实上报并保留备份。
 
-### 文件管理（v2.18 候选）
+### 文件管理
 
 - **常驻后台（系统托盘）**：关闭主窗口改为最小化到系统托盘（首次气泡提示），托盘图标双击/菜单恢复窗口，菜单「退出程序」才真正结束进程——解决反复冷启动的启动等待。
 - **F10 目录对比**：`F10` 替代 `Ctrl+M` 作为左右栏目录对比快捷键（`Ctrl+M` 保留兼容），按钮文案同步为「目录对比 F10」。
