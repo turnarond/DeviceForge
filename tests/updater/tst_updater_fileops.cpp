@@ -1,11 +1,16 @@
 // tst_updater_fileops.cpp — Updater 文件操作原语单元测试
 //
 // issue #22：WinMain 备份守卫的前提假设是 copyDirectory 的失败返回语义可信。
-// 本目标锁定四条契约：
+// 本目标锁定以下契约：
 //   1. copyDirectory 成功路径：平铺文件 + 子目录递归复制完整
 //   2. copyDirectory 源目录不存在 → false（备份源头异常必须暴露）
-//   3. copyDirectory 目标被普通文件占用 → false（CreateDirectoryA/CopyFileA 双失败路径）
+//   3. copyDirectory 目标被普通文件占用 → false（CreateDirectoryW/CopyFileW 双失败路径）
 //   4. removeDirectory 删树成功 / 路径缺失返回 false
+// OTA 可信链（Task 4）追加：
+//   5. 宽字符路径：非 ASCII（中文）目录名可复制
+//   6. restoreDirectory：install 中 backup 不存在的文件被删除、同名文件被旧版覆盖
+//   7. restoreDirectory：backup 缺失 → false
+//   8. decideRollback：成功清备份 / 失败保留备份且文案带备份路径
 
 #include <QtTest>
 #include <QTemporaryDir>
@@ -16,12 +21,13 @@
 
 #include "updater/UpdaterFileOps.h"
 #include "updater/UpdateDownloadSink.h"
+#include "updater/RollbackDecision.h"
 
 namespace {
 
-std::string nativePath(const QString& p)
+std::wstring nativePath(const QString& p)
 {
-    return QDir::toNativeSeparators(p).toStdString();
+    return QDir::toNativeSeparators(p).toStdWString();
 }
 
 void writeFile(const QString& path, const char* content)
@@ -69,8 +75,8 @@ private slots:
         QTemporaryDir dst;
         QVERIFY(dst.isValid());
 
-        const std::string ghost = nativePath(dst.filePath("ghost-src"));
-        QVERIFY(!QFileInfo::exists(QString::fromStdString(ghost)));
+        const std::wstring ghost = nativePath(dst.filePath("ghost-src"));
+        QVERIFY(!QFileInfo::exists(QString::fromStdWString(ghost)));
 
         QVERIFY(!copyDirectory(ghost.c_str(), nativePath(dst.filePath("bk")).c_str()));
     }
@@ -106,8 +112,57 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
 
-        const std::string ghost = nativePath(dir.filePath("no-such-dir"));
+        const std::wstring ghost = nativePath(dir.filePath("no-such-dir"));
         QVERIFY(!removeDirectory(ghost.c_str()));
+    }
+
+    void copyDirectory_nonAsciiPath()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString nonAscii = root.filePath(QStringLiteral("更新测试-中文"));
+        QVERIFY(QDir().mkpath(nonAscii));
+        writeFile(QDir(nonAscii).filePath(QStringLiteral("固件.bin")), "data");
+        const QString target = root.filePath(QStringLiteral("备份-中文"));
+        QVERIFY(copyDirectory(nativePath(nonAscii).c_str(), nativePath(target).c_str()));
+        QCOMPARE(readAll(QDir(target).filePath(QStringLiteral("固件.bin"))), QByteArray("data"));
+    }
+
+    void restoreDirectory_removesExtraFiles()
+    {
+        QTemporaryDir backup, install;
+        QVERIFY(backup.isValid() && install.isValid());
+        writeFile(backup.filePath("keep.txt"), "old");
+        writeFile(install.filePath("keep.txt"), "new");
+        writeFile(install.filePath("stale.txt"), "stale");
+        QVERIFY(restoreDirectory(nativePath(backup.path()).c_str(),
+                                 nativePath(install.path()).c_str()));
+        QVERIFY(!QFileInfo::exists(install.filePath("stale.txt")));
+        QCOMPARE(readAll(install.filePath("keep.txt")), QByteArray("old"));
+    }
+
+    void restoreDirectory_missingBackup_returnsFalse()
+    {
+        QTemporaryDir install;
+        QVERIFY(install.isValid());
+        const QString ghost = install.filePath(QStringLiteral("no-such-backup"));
+        QVERIFY(!restoreDirectory(nativePath(ghost).c_str(), nativePath(install.path()).c_str()));
+    }
+
+    void rollbackDecision_success()
+    {
+        const RollbackOutcome o = decideRollback(true);
+        QVERIFY(!o.keepBackup);
+        QVERIFY(rollbackMessage(o, L"D:\\bk").find(L"已恢复") != std::wstring::npos);
+    }
+
+    void rollbackDecision_failure()
+    {
+        const RollbackOutcome o = decideRollback(false);
+        QVERIFY(o.keepBackup);
+        const std::wstring msg = rollbackMessage(o, L"D:\\备份");
+        QVERIFY(msg.find(L"手动恢复") != std::wstring::npos);
+        QVERIFY(msg.find(L"D:\\备份") != std::wstring::npos);
     }
 
     void downloadSink_hashesWrittenBytes()
