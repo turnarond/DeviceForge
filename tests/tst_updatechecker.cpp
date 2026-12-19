@@ -95,6 +95,8 @@ private slots:
         QVERIFY(info.downloadUrl.empty());
         QCOMPARE(info.assetSize, (int64_t)0);
         QVERIFY(!info.isNewer);  // 默认 false
+        QVERIFY(info.sha256SumsUrl.empty());
+        QVERIFY(info.sha256.empty());
     }
 
     void assetLookup_exactMatch() {

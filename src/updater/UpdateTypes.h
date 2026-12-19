@@ -30,6 +30,8 @@ struct ReleaseInfo {
     std::string body;           // release notes (markdown)
     std::string assetName;      // "DeviceForge-v2.2.0-win64.zip"
     std::string downloadUrl;    // browser_download_url
+    std::string sha256SumsUrl;  // SHA256SUMS 资产地址
+    std::string sha256;         // 目标 zip 的期望哈希（小写 hex）
     int64_t     assetSize = 0;  // 字节数
     bool        isNewer = false; // tag > 当前版本?
 };

@@ -9,22 +9,31 @@
  */
 #include "UpdateChecker.h"
 
+#include "UpdateAssetLookup.h"
+#include "UpdateDownloadSink.h"
+#include "UpdateSafety.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QProcess>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 #include <QStandardPaths>
 #include <QFutureWatcher>
 
 #include <curl/curl.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
+#include <vector>
 
 // JSON 简易解析：仅识别 GitHub Release / asset 对象
 // 不引入第三方 JSON 库,采用最朴素的 key-value 字符串扫描
@@ -83,12 +92,11 @@ bool findIntValue(const std::string& json, const std::string& key, int64_t& valu
     return false;
 }
 
-// 在 json 中查找形如 "browser_download_url": "https://..." 的所有 asset URL
-// 同时提取同对象内的 "name" 和 "size"
-// GitHub Release JSON 结构稳定:[ { "assets": [ { "name":.., "size":.., "browser_download_url":.. } ] } ]
-// 单 pass 流式扫描:在每个对象的 {..} 区间内同时收集 name/size/url/content_type,避免跨对象误配
-bool findAsset(const std::string& json, const std::string& namePattern,
-               std::string& assetName, std::string& downloadUrl, int64_t& size) {
+// 扫描 GitHub Release JSON 中的所有 asset 对象:
+// 每个对象的 {..} 区间内收集 name/url/size/content_type,避免跨对象误配。
+// 保留原 findAsset 的括号配对与字符串跳过逻辑;不再按 content_type 过滤(清单是 text/plain)。
+std::vector<ReleaseAsset> collectAssets(const std::string& json) {
+    std::vector<ReleaseAsset> assets;
     size_t pos = 0;
     while ((pos = json.find('{', pos)) != std::string::npos) {
         // 找匹配的右括号(忽略嵌套字符串中的 })
@@ -112,6 +120,15 @@ bool findAsset(const std::string& json, const std::string& namePattern,
         }
         if (depth != 0) break; // 未找到匹配右括号
 
+        // 根对象是整个 release:其子串虽含 browser_download_url,但字段属于嵌套 asset,
+        // 若当资产收下会带错 name/size(例如 release 标题含 win64 时选错 zip)。
+        const size_t firstNonSpace = json.find_first_not_of(" \t\r\n");
+        const size_t lastNonSpace = json.find_last_not_of(" \t\r\n");
+        if (pos == firstNonSpace && (lastNonSpace == std::string::npos || lastNonSpace < objEnd)) {
+            pos = pos + 1;
+            continue;
+        }
+
         std::string obj = json.substr(pos, objEnd - pos);
 
         // 仅检查含有 browser_download_url 的对象(asset 对象)
@@ -120,34 +137,92 @@ bool findAsset(const std::string& json, const std::string& namePattern,
             continue;
         }
 
-        std::string objName, objUrl, contentType;
-        int64_t objSize = 0;
-        findStringValue(obj, "name", objName);
-        findStringValue(obj, "browser_download_url", objUrl);
-        findIntValue(obj, "size", objSize);
-        findStringValue(obj, "content_type", contentType);
+        ReleaseAsset asset;
+        findStringValue(obj, "name", asset.name);
+        findStringValue(obj, "browser_download_url", asset.url);
+        findIntValue(obj, "size", asset.size);
+        findStringValue(obj, "content_type", asset.contentType);
+        assets.push_back(asset);
 
-        // spec §4: 仅接受 zip 资产
-        if (contentType != "application/zip" && contentType != "application/x-zip-compressed") {
-            pos = pos + 1;
-            continue;
-        }
+        pos = pos + 1;   // 继续扫描嵌套对象
+    }
+    return assets;
+}
 
-        // 匹配 namePattern(不区分大小写)
-        std::string lname = objName;
-        std::string lpat = namePattern;
-        std::transform(lname.begin(), lname.end(), lname.begin(), ::tolower);
-        std::transform(lpat.begin(), lpat.end(), lpat.begin(), ::tolower);
-        if (lname.find(lpat) != std::string::npos) {
-            assetName = objName;
-            downloadUrl = objUrl;
-            size = objSize;
+// zip 选择保持原语义:名称含 win64(不区分大小写)优先,否则第一个 .zip。
+bool selectZipAsset(const std::vector<ReleaseAsset>& assets, ReleaseAsset& out) {
+    auto lowerName = [](const std::string& name) {
+        std::string lower = name;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return lower;
+    };
+    for (const auto& asset : assets) {
+        const std::string lower = lowerName(asset.name);
+        if (lower.find("win64") != std::string::npos &&
+            lower.find(".zip") != std::string::npos) {
+            out = asset;
             return true;
         }
-
-        pos = pos + 1;   // 未匹配则继续扫描嵌套对象
+    }
+    for (const auto& asset : assets) {
+        if (lowerName(asset.name).find(".zip") != std::string::npos) {
+            out = asset;
+            return true;
+        }
     }
     return false;
+}
+
+// 只读枚举 zip 条目(PowerShell OpenRead),UTF-8 JSON 每行一条,供解压前限额预检。
+bool listArchiveEntries(const std::string& zipPath, QList<ArchiveEntry>& entries,
+                        std::string& errorOut) {
+    QString escaped = QString::fromStdString(zipPath);
+    escaped.replace(QLatin1Char('\''), QLatin1String("''"));
+    const QString script =
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+        "Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+        "$z=[IO.Compression.ZipFile]::OpenRead('" + escaped + "'); "
+        "$z.Entries | ForEach-Object { @{name=$_.FullName;size=$_.Length} | ConvertTo-Json -Compress }; "
+        "$z.Dispose()";
+
+    QProcess ps;
+    ps.setProgram("powershell.exe");
+    ps.setArguments({"-NoProfile", "-NonInteractive", "-Command", script});
+    ps.start();
+    if (!ps.waitForFinished(30000)) { // 30s 超时(spec §6.4)
+        ps.kill();
+        errorOut = "PowerShell 枚举 zip 条目超时(30s);zip 可能过大或已损坏";
+        return false;
+    }
+    if (ps.exitCode() != 0) {
+        errorOut = "PowerShell 枚举 zip 条目失败,退出码 " + std::to_string(ps.exitCode())
+                   + ": " + QString::fromUtf8(ps.readAllStandardError()).left(200).toStdString();
+        return false;
+    }
+
+    entries.clear();
+    const QByteArray out = ps.readAllStandardOutput();
+    const QList<QByteArray> lines = out.split('\n');
+    for (QByteArray line : lines) {
+        line = line.trimmed();
+        if (line.isEmpty()) continue;
+        QJsonParseError parseError;
+        const QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+            errorOut = "解析 zip 条目 JSON 失败: " + line.left(200).toStdString();
+            return false;
+        }
+        const QJsonObject obj = doc.object();
+        ArchiveEntry entry;
+        entry.name = obj.value(QStringLiteral("name")).toString();
+        entry.size = static_cast<qint64>(obj.value(QStringLiteral("size")).toDouble());
+        // ZIP 规范用 '/',但 Windows PowerShell 的 Compress-Archive 会写入 '\'(实测)
+        entry.isDir = entry.name.endsWith(QLatin1Char('/')) ||
+                      entry.name.endsWith(QLatin1Char('\\'));
+        entries.append(entry);
+    }
+    return true;
 }
 
 // 反斜杠转义还原（处理 \n \r \t \" \\ 等）
@@ -324,8 +399,7 @@ ReleaseInfo UpdateChecker::fetchReleaseInfo(std::string& errorOut) {
     }
 
     // 解析 Release 字段
-    std::string tagName, htmlUrl, relBody, assetName, assetUrl;
-    int64_t assetSize = 0;
+    std::string tagName, htmlUrl, relBody;
     if (!findStringValue(body, "tag_name", tagName)) {
         errorOut = "JSON 解析失败: 缺少 tag_name";
         return info;
@@ -340,26 +414,45 @@ ReleaseInfo UpdateChecker::fetchReleaseInfo(std::string& errorOut) {
     findStringValue(body, "html_url", htmlUrl);
     findStringValue(body, "body", relBody);
 
-    // 查找 windows zip 资产（按 win64 关键字匹配,失败回退到第一个 zip）
-    const std::string winPattern = "win64";
-    if (!findAsset(body, winPattern, assetName, assetUrl, assetSize)) {
-        if (!findAsset(body, ".zip", assetName, assetUrl, assetSize)) {
-            errorOut = "Release 中未找到 zip 资产";
-            return info;
-        }
+    // 收集全部资产对象;zip 选择:win64 优先,否则第一个 .zip
+    const std::vector<ReleaseAsset> assets = collectAssets(body);
+    ReleaseAsset zipAsset;
+    if (!selectZipAsset(assets, zipAsset)) {
+        errorOut = "Release 中未找到 zip 资产";
+        return info;
     }
 
     info.tagName = tagName;
     info.htmlUrl = htmlUrl;
     info.body = unescapeJsonString(relBody);
-    info.assetName = assetName;
-    info.downloadUrl = assetUrl;
-    info.assetSize = assetSize;
+    info.assetName = zipAsset.name;
+    info.downloadUrl = zipAsset.url;
+    info.assetSize = zipAsset.size;
+
+    // SHA256SUMS 按名称精确查找(text/plain,不被 zip 过滤丢弃)
+    ReleaseAsset sumsAsset;
+    if (findAssetByNameExact(assets, "SHA256SUMS", sumsAsset)) {
+        info.sha256SumsUrl = sumsAsset.url;
+    }
 
     // 版本比较
     Version cur = parseVersion(m_currentVersion);
     Version remote = parseVersion(tagName);
     info.isNewer = compareVersion(remote, cur) > 0;
+
+    // 仅在有新版本时获取并解析清单;失败即 fail closed(不进入 Ready)
+    if (info.isNewer) {
+        std::string sumsText;
+        if (!fetchSha256Sums(info, sumsText, errorOut)) {
+            return info;
+        }
+        std::string sumsError;
+        if (!parseSha256Sums(sumsText, info.assetName, info.sha256, sumsError)) {
+            errorOut = "更新已拒绝：发布缺少 " + info.assetName + " 的 SHA256 校验值（"
+                       + sumsError + "）。可能是发布未附带校验清单；请到 Release 页面确认后重试。";
+            return info;
+        }
+    }
 
     return info;
 }
@@ -367,6 +460,120 @@ ReleaseInfo UpdateChecker::fetchReleaseInfo(std::string& errorOut) {
 // ============================================================
 // 业务 — 下载 zip
 // ============================================================
+
+size_t UpdateChecker::curlDownloadWriteCb(void* ptr, size_t size, size_t nmemb,
+                                          void* userdata) {
+    auto* sink = static_cast<UpdateDownloadSink*>(userdata);
+    return sink->write(static_cast<const char*>(ptr), size * nmemb);
+}
+
+// 通用下载:QFile 路径(UTF-8 → QString,不再走 ANSI CRT API) + 写回调
+// (边写边累加 SHA256,并在回调内强制 maxBytes 上限)。
+bool UpdateChecker::downloadToFile(const std::string& url, const QString& path,
+                                   qint64 maxBytes, DownloadResult* result,
+                                   std::string& errorOut) {
+    if (url.empty()) {
+        errorOut = "无下载 URL";
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        errorOut = "无法写入文件: " + path.toStdString() + "(磁盘权限或空间不足);请检查后重试";
+        return false;
+    }
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        errorOut = "curl_easy_init() 失败";
+        file.close();
+        QFile::remove(path);
+        return false;
+    }
+
+    UpdateDownloadSink sink(file, maxBytes);
+    struct curl_slist* headers = nullptr;
+    headers = curl_slist_append(headers, "User-Agent: DeviceForge-Updater");
+
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlDownloadWriteCb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, curlProgressCb);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, this);
+    // 纵深防御:服务器给 Content-Length 时提前拒绝(不依赖它,上限主要由写回调强制)
+    curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(maxBytes));
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 600L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+
+    curl_easy_cleanup(curl);
+    curl_slist_free_all(headers);
+    file.close();
+
+    if (result) {
+        result->sha256Hex = sink.sha256Hex();
+        result->bytes = sink.bytesWritten();
+    }
+
+    if (m_cancelled.load()) {
+        errorOut = "用户已取消";
+        QFile::remove(path);
+        return false;
+    }
+    if (sink.limitExceeded() || res == CURLE_FILESIZE_EXCEEDED) {
+        errorOut = "下载超过大小上限 " + std::to_string(maxBytes) + " 字节;已中止";
+        QFile::remove(path);
+        return false;
+    }
+    if (res != CURLE_OK) {
+        errorOut = std::string("下载失败: ") + curl_easy_strerror(res) + ";请检查网络后重试";
+        QFile::remove(path);
+        return false;
+    }
+    if (httpCode != 200) {
+        errorOut = "下载返回 HTTP " + std::to_string(httpCode) + ";请检查发布资产是否可访问";
+        QFile::remove(path);
+        return false;
+    }
+    return true;
+}
+
+bool UpdateChecker::fetchSha256Sums(const ReleaseInfo& info, std::string& sumsText,
+                                    std::string& errorOut) {
+    if (info.sha256SumsUrl.empty()) {
+        errorOut = "更新已拒绝：发布缺少 SHA256SUMS。可能是发布未附带校验清单；请到 Release 页面确认后重试。";
+        return false;
+    }
+    if (!ensureDir(tempDir())) {
+        errorOut = "创建临时目录失败: " + tempDir();
+        return false;
+    }
+    const QString sumsPath = QString::fromStdString(tempDir()) + "/SHA256SUMS";
+    DownloadResult result;
+    std::string downloadError;
+    if (!downloadToFile(info.sha256SumsUrl, sumsPath, 64LL * 1024, &result, downloadError)) {
+        errorOut = "获取 SHA256SUMS 失败: " + downloadError;
+        return false;
+    }
+
+    QFile file(sumsPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        errorOut = "无法读取 SHA256SUMS: " + sumsPath.toStdString();
+        QFile::remove(sumsPath);
+        return false;
+    }
+    sumsText = file.readAll().toStdString();
+    file.close();
+    QFile::remove(sumsPath);
+    return true;
+}
 
 bool UpdateChecker::downloadZip(const ReleaseInfo& info, std::string& errorOut) {
     if (info.downloadUrl.empty()) {
@@ -377,81 +584,31 @@ bool UpdateChecker::downloadZip(const ReleaseInfo& info, std::string& errorOut) 
         errorOut = "创建临时目录失败: " + tempDir();
         return false;
     }
-    std::string zipPath = tempDir() + "/" + info.assetName;
+    const std::string zipPath = tempDir() + "/" + info.assetName;
     {
         std::lock_guard<std::mutex> lk(m_dataMutex);
         m_zipPath = zipPath;
     }
-    if (zipPath.empty()) {
-        errorOut = "非法 zip 路径";
+
+    const qint64 maxBytes = info.assetSize > 0 ? info.assetSize + 1024 * 1024
+                                              : 512LL * 1024 * 1024;
+    DownloadResult result;
+    if (!downloadToFile(info.downloadUrl, QString::fromStdString(zipPath), maxBytes,
+                        &result, errorOut)) {
         return false;
     }
-
-    CURL* curl = curl_easy_init();
-    if (!curl) {
-        errorOut = "curl_easy_init() 失败";
-        return false;
-    }
-
-    FILE* fp = std::fopen(zipPath.c_str(), "wb");
-    if (!fp) {
-        errorOut = "无法写入文件: " + zipPath;
-        curl_easy_cleanup(curl);
-        return false;
-    }
-
-    struct curl_slist* headers = nullptr;
-    headers = curl_slist_append(headers, "User-Agent: DeviceForge-Updater");
-
-    curl_easy_setopt(curl, CURLOPT_URL, info.downloadUrl.c_str());
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, nullptr); // 使用默认 FILE* 写入
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
-    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, curlProgressCb);
-    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, this);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 600L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
-    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-
-    CURLcode res = curl_easy_perform(curl);
-    long httpCode = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-    curl_off_t downloaded = 0;
-    curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &downloaded);
-
-    curl_easy_cleanup(curl);
-    curl_slist_free_all(headers);
-    std::fclose(fp);
-
-    if (m_cancelled.load()) {
-        errorOut = "用户已取消";
+    if (info.assetSize > 0 && result.bytes != info.assetSize) {
+        errorOut = "下载大小不匹配: 期望 " + std::to_string(info.assetSize) +
+                   " 实际 " + std::to_string(result.bytes) + ";请重试";
         QFile::remove(QString::fromStdString(zipPath));
         return false;
     }
-    if (res != CURLE_OK) {
-        errorOut = std::string("下载失败: ") + curl_easy_strerror(res);
+    const std::string actual = result.sha256Hex.toLower().toStdString();
+    if (actual != info.sha256) {
+        errorOut = "SHA256 不匹配: 期望 " + info.sha256 + " 实际 " + actual +
+                   ";发布资产可能损坏,请重试";
         QFile::remove(QString::fromStdString(zipPath));
         return false;
-    }
-    if (httpCode != 200) {
-        errorOut = "下载返回 HTTP " + std::to_string(httpCode);
-        QFile::remove(QString::fromStdString(zipPath));
-        return false;
-    }
-    if (info.assetSize > 0 && downloaded > 0) {
-        int64_t diff = (downloaded > info.assetSize)
-            ? (downloaded - info.assetSize)
-            : (info.assetSize - downloaded);
-        if (diff > 1024) {
-            // 允许 1KB 误差（部分 CDN 不返回精确字节）
-            errorOut = "下载大小不匹配: 期望 " + std::to_string(info.assetSize) +
-                       " 实际 " + std::to_string(downloaded);
-            QFile::remove(QString::fromStdString(zipPath));
-            return false;
-        }
     }
     return true;
 }
@@ -466,14 +623,32 @@ bool UpdateChecker::extractZip(const std::string& zipPath, const std::string& de
         errorOut = "zip 文件不存在: " + zipPath;
         return false;
     }
+
+    // 解压前预检:只读枚举条目 → 纯函数校验路径/条目数/总大小/单文件大小。
+    // 失败时不创建目标目录(fail closed)。
+    QList<ArchiveEntry> entries;
+    if (!listArchiveEntries(zipPath, entries, errorOut)) {
+        return false;
+    }
+    QString archiveError;
+    constexpr int kMaxEntries = 200;
+    constexpr qint64 kMaxEntryBytes = 200LL * 1024 * 1024;
+    if (!validateArchiveEntries(entries, kMaxEntries, kMaxEntryBytes, kMaxEntryBytes,
+                                archiveError)) {
+        errorOut = archiveError.toStdString();
+        return false;
+    }
+
+    // 预检通过后才清空并重建解压目录,保证每次运行的解压目录为空
+    QDir dest(QString::fromStdString(destDir));
+    if (dest.exists() && !dest.removeRecursively()) {
+        errorOut = "无法清空解压目录: " + destDir;
+        return false;
+    }
     if (!ensureDir(destDir)) {
         errorOut = "无法创建解压目录: " + destDir;
         return false;
     }
-
-    // 防炸弹检查:解压前用 unzip -l 风格枚举文件计数和单文件大小
-    // 这里用 PowerShell 一次性做解压（避免引入 zip 库）;
-    // 防炸弹检查在解压后执行（解压后扫描文件树）
 
     // 使用 QProcess 避免 cmd.exe shell 注入风险
     QProcess ps;
