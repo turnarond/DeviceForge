@@ -103,7 +103,8 @@ darkstyle.qss / darkstyle-light.qss（双主题）  ToolWidget (基类)         
 | lwmsgq | 线程安全消息队列（发布/订阅解耦） |
 | lwcomm | 跨平台工具库（文件系统 / Base64 / 字符串 / 时间） |
 | tinyxml2 | XML 解析（插件清单 manifest.xml） |
-| open62541 | OPC UA 客户端（单文件分发，UA_MULTITHREADING=100） |
+| open62541 | OPC UA 客户端（单文件分发，UA_MULTITHREADING=100；MPL-2.0） |
+| mbedTLS | 密码学/X.509/TLS 基础库（open62541 加密后端；3.6.8，Apache-2.0） |
 | libcurl | FTP/FTPS 文件传输 |
 | libssh2 | SSH 命令通道 + SFTP 文件子系统 |
 | SQLite | ConfigStore 配置持久化（Qt Sql） |
