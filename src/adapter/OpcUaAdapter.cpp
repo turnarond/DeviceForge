@@ -31,7 +31,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
-#include <QStandardPaths>
 
 #include <algorithm>
 #include <mbedtls/x509.h>
@@ -300,47 +299,6 @@ bool applicationUriFromCertificate(const UA_ByteString& certificate,
     return true;
 }
 
-// DER → PEM（64 列 base64，头尾标记）。
-QByteArray pemFromDer(const QByteArray& der)
-{
-    const QByteArray b64 = der.toBase64();
-    QByteArray body;
-    body.reserve(b64.size() + b64.size() / 64 + 2);
-    for (int i = 0; i < b64.size(); i += 64) {
-        body += b64.mid(i, 64);
-        body += '\n';
-    }
-    return QByteArray("-----BEGIN CERTIFICATE-----\n") + body
-           + "-----END CERTIFICATE-----\n";
-}
-
-// 信任库文件存在且内容指纹与呈现证书一致（防陈旧/被替换文件）。
-bool trustFileMatches(const OpcUaTrustStore& store, const QByteArray& der)
-{
-    QFile f(store.pathFor(der));
-    if (!f.open(QIODevice::ReadOnly))
-        return false;
-    QByteArray pem = f.readAll();
-    if (pem.isEmpty())
-        return false;
-    if (pem.contains("-----BEGIN") && !pem.endsWith('\0'))
-        pem.append('\0');
-
-    mbedtls_x509_crt crt;
-    mbedtls_x509_crt_init(&crt);
-    const int rc = mbedtls_x509_crt_parse(
-        &crt, reinterpret_cast<const unsigned char*>(pem.constData()),
-        static_cast<size_t>(pem.size()));
-    bool match = false;
-    if (rc == 0 && crt.raw.p && crt.raw.len > 0) {
-        const QByteArray fileDer(reinterpret_cast<const char*>(crt.raw.p),
-                                 static_cast<int>(crt.raw.len));
-        match = certificateFingerprintHex(fileDer) == certificateFingerprintHex(der);
-    }
-    mbedtls_x509_crt_free(&crt);
-    return match;
-}
-
 // 私钥口令回调：只从上下文取口令，绝不回退 stdin。
 UA_StatusCode opcuaPrivateKeyPasswordCallback(UA_ClientConfig* cc, UA_ByteString* password)
 {
@@ -357,8 +315,9 @@ UA_StatusCode opcuaPrivateKeyPasswordCallback(UA_ClientConfig* cc, UA_ByteString
 }
 
 // TOFU 校验器：只在回调内记录 pending，不弹窗、不重连。
-// 它在 UA_Client_connect / runIterate 内部执行，此时适配器 m_clientMutex 已由调用方持有，
-// 故对 m_tofuState 的写入与 takePendingServerCertificate 的读取互斥。
+// 它在 UA_Client_connect / runIterate 内部执行，此时适配器 m_clientMutex 已由调用方持有；
+// pending 的写入另由 pendingMutex 保护，与 takePendingServerCertificate 的读取互斥，
+// 但不要求后者等待 m_clientMutex。
 UA_StatusCode tofuVerify(UA_CertificateGroup* group, const UA_ByteString* certificate)
 {
     if (!group || !certificate || !certificate->data)
@@ -397,8 +356,13 @@ UA_StatusCode tofuVerify(UA_CertificateGroup* group, const UA_ByteString* certif
             pending.subject = uaStringToQString(subject).toStdString();
             UA_String_clear(&subject);
         }
-        ctx.pending = std::move(pending);
-        ctx.hasPending = true;
+        // 锁序：connect/runIterate 已持 m_clientMutex → 这里取 pendingMutex；
+        // takePendingServerCertificate 只取 pendingMutex，不会反序。
+        {
+            std::lock_guard<std::mutex> pendingLock(state->pendingMutex);
+            ctx.pending = std::move(pending);
+            ctx.hasPending = true;
+        }
         return UA_STATUSCODE_BADCERTIFICATEUNTRUSTED;
     }
     }
@@ -448,8 +412,12 @@ bool OpcUaAdapter::connect(const DeviceInfo& device, const AuthInfo& auth)
     disconnect();
 
     // 新一次连接：上一次的待确认证书不再有效（设计 §6.3「重试前清空」）。
-    m_tofuState.tofu.pending = {};
-    m_tofuState.tofu.hasPending = false;
+    // 锁序：m_clientMutex（已持）→ pendingMutex。
+    {
+        std::lock_guard<std::mutex> pendingLock(m_tofuState.pendingMutex);
+        m_tofuState.tofu.pending = {};
+        m_tofuState.tofu.hasPending = false;
+    }
 
     // 组装 endpoint URL
     QString url;
@@ -502,8 +470,11 @@ bool OpcUaAdapter::connect(const DeviceInfo& device, const AuthInfo& auth)
     }
 
     // 连接成功：清空 pending（失败时保留给 UI 取走确认）。
-    m_tofuState.tofu.pending = {};
-    m_tofuState.tofu.hasPending = false;
+    {
+        std::lock_guard<std::mutex> pendingLock(m_tofuState.pendingMutex);
+        m_tofuState.tofu.pending = {};
+        m_tofuState.tofu.hasPending = false;
+    }
 
     m_connected = true;
     m_lastError.clear();
@@ -518,15 +489,16 @@ void OpcUaAdapter::setSecurityConfig(const OpcUaSecurityConfig& cfg)
     m_securityConfig.clearPassphrase();
     secureWipe(m_privateKeyCtx.passphrase);
     m_privateKeyCtx.passphrase = cfg.keyPassphrase;
-    // 信任目录与 ConfigStore 的 AppDataLocation 同源（设计 §6.4）。
-    m_tofuState.tofu.trustDir =
-        (QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-         + QStringLiteral("/opcua/trusted")).toStdString();
+    // 信任目录与 ConfigStore 的 AppDataLocation 同源（设计 §6.4）；
+    // UI 写信任库时使用同一函数，避免两处路径漂移。
+    m_tofuState.tofu.trustDir = opcUaTrustDirectory().toStdString();
 }
 
 bool OpcUaAdapter::takePendingServerCertificate(PendingServerCert& out)
 {
-    std::lock_guard<std::recursive_mutex> lk(m_clientMutex);
+    // 只取 pending 独立锁：即使另一线程正阻塞在 connect（m_clientMutex 最长约 30s），
+    // UI 也能立即取走证书。调用时机仍约定为 connect() 返回之后（pending 只在连接尝试中产生）。
+    std::lock_guard<std::mutex> pendingLock(m_tofuState.pendingMutex);
     if (!m_tofuState.tofu.hasPending)
         return false;
     out = m_tofuState.tofu.pending;

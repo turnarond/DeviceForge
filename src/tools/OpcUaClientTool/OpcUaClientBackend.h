@@ -21,6 +21,7 @@
 #pragma once
 #include "framework/ToolBackend.h"
 #include "adapter/OpcUaAdapter.h"
+#include "adapter/OpcUaSecurityConfig.h"
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -50,7 +51,14 @@ public:
     void applyConfig(const lwserverbase::config::ConfigValue&) override {}
 
     // --- 对外 API ---
-    void connectToServer(const QString& endpoint);
+    // 连接服务器。security 默认 None/匿名，此时行为与旧版一致；
+    // 用户名/密码只在 auth=Username 时经 AuthInfo 传给适配器（不落盘、不记日志）。
+    void connectToServer(const QString& endpoint,
+                         const OpcUaSecurityConfig& security = OpcUaSecurityConfig{},
+                         const QString& username = QString(),
+                         const QString& password = QString());
+    // 取走 TOFU 待确认的服务端证书（connect 返回后调用；取走即清空）。
+    bool takePendingServerCertificate(PendingServerCert& out);
     void disconnectFromServer();
     void readNodes(const QStringList& nodeIds);
     void writeNodes(const QStringList& nodeIds, const QVariantList& values);

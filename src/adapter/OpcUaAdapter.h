@@ -44,6 +44,10 @@ struct OpcUaTofuState {
     TofuContext tofu;
     void*       originalContext = nullptr;
     void (*originalClear)(UA_CertificateGroup*) = nullptr;
+    // tofu.pending/hasPending 的独立锁：takePendingServerCertificate 只取此锁，
+    // 不与 connect 持有的 m_clientMutex（最长约 30s）串行，避免 UI 取 pending 时卡住。
+    // 锁序固定 m_clientMutex → pendingMutex（反序路径不存在）；trustDir 仍归 m_clientMutex。
+    std::mutex pendingMutex;
 };
 
 class OpcUaAdapter : public IProtocolAdapter {
@@ -89,6 +93,7 @@ public:
     // 必须在 connect() 前调用；security=None 时不影响既有行为。
     void setSecurityConfig(const OpcUaSecurityConfig& cfg);
     // 取走 TOFU 待确认的服务端证书（取走即清空）；无 pending 返回 false。
+    // 只取 pending 独立锁，不等待 m_clientMutex；调用方应在 connect() 返回后调用。
     bool takePendingServerCertificate(PendingServerCert& out);
 
 private:
@@ -108,7 +113,8 @@ private:
     quint32                       m_subscriptionId = 0;
     std::vector<OpcUaMonContext*> m_monContexts;   // 已分配的回调上下文，析构/取消时释放
 
-    // 安全接线状态（受 m_clientMutex 保护）
+    // 安全接线状态（受 m_clientMutex 保护；m_tofuState.tofu.pending/hasPending 例外，
+    // 由 m_tofuState.pendingMutex 保护，见 OpcUaTofuState 注释）
     OpcUaSecurityConfig    m_securityConfig;  // 不含口令（口令只保留在 m_privateKeyCtx 一份）
     OpcUaPrivateKeyContext m_privateKeyCtx;    // clientContext 借用；生命周期覆盖 UA_Client
     OpcUaTofuState         m_tofuState;        // certificateVerification.context 借用

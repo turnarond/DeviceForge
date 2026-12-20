@@ -19,6 +19,8 @@
 
 #pragma once
 #include "framework/ToolWidget.h"
+#include "adapter/OpcUaTofuDecision.h"
+#include "OpcUaTrustPrompt.h"
 #include <QPushButton>
 #include <QLineEdit>
 #include <QComboBox>
@@ -50,6 +52,10 @@ private slots:
     void onSubscribeClicked();
     void onRemoveBatchRow(int row);
     void onRemoveSubscriptionRow(int row);
+    void onSecurityPolicyChanged(int index);
+    void onAuthModeChanged(int index);
+    void onBrowseClientCertificate();
+    void onBrowseClientKey();
 
 private:
     void setupUi();
@@ -58,8 +64,24 @@ private:
     void populateBrowseTable(const QString& json);
     void upsertSubscriptionRow(const QString& nodeId);
 
+    // 安全配置 / 信任确认
+    void attemptConnect();
+    void handlePendingTrust(const PendingServerCert& pending);
+    void updateSecurityFieldVisibility();
+    void setControlsEnabled(bool enabled);
+    void loadSecuritySettings();
+    void saveSecuritySettings();
+    QString effectivePassword() const;
+    QString effectiveKeyPassphrase() const;
+
     OpcUaClientBackend* m_backend = nullptr;
     bool    m_connected    = false;
+    bool    m_connecting   = false;
+    TrustPromptState m_trustState = TrustPromptState::Idle;
+
+    // 从 ConfigStore 读回的 DPAPI 密文：口令框不以此回填，连接时按需解密
+    QString m_savedPasswordProtected;
+    QString m_savedKeyPassphraseProtected;
 
     // 连接配置
     QComboBox*   m_endpointEdit        = nullptr;
@@ -67,6 +89,19 @@ private:
     QComboBox*   m_securityPolicyCombo = nullptr;
     QComboBox*   m_authCombo           = nullptr;
     QLabel*      m_statusLabel         = nullptr;
+
+    // 安全模式字段（None 时整行隐藏）
+    QWidget*     m_securityFieldsWidget = nullptr;
+    QLineEdit*   m_certPathEdit         = nullptr;
+    QPushButton* m_certBrowseBtn        = nullptr;
+    QLineEdit*   m_keyPathEdit          = nullptr;
+    QPushButton* m_keyBrowseBtn         = nullptr;
+    QLineEdit*   m_keyPassphraseEdit    = nullptr;
+
+    // 用户名密码字段（认证=用户名密码时显示）
+    QWidget*     m_userFieldsWidget = nullptr;
+    QLineEdit*   m_usernameEdit      = nullptr;
+    QLineEdit*   m_passwordEdit      = nullptr;
 
     // 地址空间浏览（扁平表格 + 搜索）
     QTableWidget* m_browseTable = nullptr;   // 列: 显示名 | NodeId | 类型
