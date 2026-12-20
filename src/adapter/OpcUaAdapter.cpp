@@ -20,15 +20,22 @@
 #endif
 
 #include "OpcUaAdapter.h"
+#include "OpcUaTrustStore.h"
 #include <open62541.h>
 
 #include <cstring>   // memset（config 清零）
 
 #include <QDateTime>
 #include <QByteArray>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QStandardPaths>
+
+#include <algorithm>
+#include <mbedtls/x509.h>
+#include <mbedtls/x509_crt.h>
 
 // ============================================================
 // 内部辅助：类型映射
@@ -170,6 +177,254 @@ struct OpcUaMonContext {
 };
 
 // ============================================================
+// 安全接线辅助（Task 3）
+// ============================================================
+//
+// 线程安全结论（mbedTLS 线程层携带项）：
+//   - 本适配器的所有入口（connect/request/read/write/browse/订阅/runIterate）都由
+//     m_clientMutex 串行化；
+//   - open62541 对单个 UA_Client 另有 clientMutex：UA_Client_connect 全程持锁，
+//     __Client_Service 与事件循环回调（含证书校验回调）同样在锁内执行
+//     （open62541.c 的 lockClient/unlockClient）；
+//   - 每个 UA_Client 拥有独立的 mbedTLS entropy/DRBG/pk 上下文（按 SecurityPolicy 实例），
+//     且 open62541 不调用 PSA API（open62541.c 中 'psa_' 零命中；MBEDTLS_USE_PSA_CRYPTO 未定义）。
+// 因此不存在对同一 mbedTLS 上下文的并发访问，无需启用 MBEDTLS_THREADING_C；
+// 若将来把 UA_Client 共享给更多线程或绕开适配器直接调 mbedTLS，需重新评估。
+namespace {
+
+// 安全擦除：复用 open62541 的 UA_ByteString_memZero（Windows 上即 SecureZeroMemory）。
+void secureWipe(QByteArray& bytes)
+{
+    if (!bytes.isEmpty()) {
+        UA_ByteString bs;
+        bs.length = static_cast<size_t>(bytes.size());
+        bs.data = reinterpret_cast<UA_Byte*>(bytes.data());
+        UA_ByteString_memZero(&bs);
+    }
+    bytes.clear();
+}
+
+void secureWipe(std::string& s)
+{
+    if (!s.empty()) {
+        UA_ByteString bs;
+        bs.length = s.size();
+        bs.data = reinterpret_cast<UA_Byte*>(s.data());
+        UA_ByteString_memZero(&bs);
+    }
+    s.clear();
+}
+
+// 整文件读取（保留长度）；失败写中文 errorOut。
+bool readFileBytes(const QString& path, QByteArray& out, QString& errorOut)
+{
+    out.clear();
+    errorOut.clear();
+    if (path.isEmpty()) {
+        errorOut = QStringLiteral("证书/私钥路径为空");
+        return false;
+    }
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        errorOut = QStringLiteral("无法读取文件：%1（%2）").arg(path, f.errorString());
+        return false;
+    }
+    out = f.readAll();
+    if (out.isEmpty()) {
+        errorOut = QStringLiteral("文件为空：%1").arg(path);
+        return false;
+    }
+    return true;
+}
+
+// QByteArray → UA_ByteString（独立分配；调用方负责 clear）。
+UA_StatusCode byteStringFromBytes(const QByteArray& bytes, UA_ByteString& out)
+{
+    out = UA_BYTESTRING_NULL;
+    if (bytes.isEmpty())
+        return UA_STATUSCODE_BADDECODINGERROR;
+    out.data = static_cast<UA_Byte*>(UA_malloc(static_cast<size_t>(bytes.size())));
+    if (!out.data)
+        return UA_STATUSCODE_BADOUTOFMEMORY;
+    out.length = static_cast<size_t>(bytes.size());
+    memcpy(out.data, bytes.constData(), out.length);
+    return UA_STATUSCODE_GOOD;
+}
+
+// 从 X.509 证书的 SAN URI 取 applicationUri（PEM 解析要求缓冲区含结尾 NUL）。
+bool applicationUriFromCertificate(const UA_ByteString& certificate,
+                                   QString& uriOut, QString& errorOut)
+{
+    uriOut.clear();
+    errorOut.clear();
+
+    mbedtls_x509_crt crt;
+    mbedtls_x509_crt_init(&crt);
+
+    QByteArray buf(reinterpret_cast<const char*>(certificate.data),
+                   static_cast<int>(certificate.length));
+    if (buf.contains("-----BEGIN") && !buf.endsWith('\0'))
+        buf.append('\0');
+
+    const int rc = mbedtls_x509_crt_parse(
+        &crt, reinterpret_cast<const unsigned char*>(buf.constData()),
+        static_cast<size_t>(buf.size()));
+    if (rc != 0) {
+        mbedtls_x509_crt_free(&crt);
+        errorOut = QStringLiteral("客户端证书解析失败（mbedTLS 错误 -0x%1）")
+                       .arg(-rc, 0, 16);
+        return false;
+    }
+
+    for (mbedtls_x509_sequence* cur = &crt.subject_alt_names; cur; cur = cur->next) {
+        mbedtls_x509_subject_alternative_name san;
+        memset(&san, 0, sizeof(san));
+        if (mbedtls_x509_parse_subject_alt_name(&cur->buf, &san) != 0)
+            continue;
+        if (san.type == MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER) {
+            uriOut = QString::fromUtf8(
+                reinterpret_cast<const char*>(san.san.unstructured_name.p),
+                static_cast<int>(san.san.unstructured_name.len));
+            mbedtls_x509_free_subject_alt_name(&san);
+            break;
+        }
+        mbedtls_x509_free_subject_alt_name(&san);
+    }
+    mbedtls_x509_crt_free(&crt);
+
+    if (uriOut.isEmpty()) {
+        errorOut = QStringLiteral(
+            "客户端证书缺少 SAN URI（subjectAltName 的 uniformResourceIdentifier）");
+        return false;
+    }
+    return true;
+}
+
+// DER → PEM（64 列 base64，头尾标记）。
+QByteArray pemFromDer(const QByteArray& der)
+{
+    const QByteArray b64 = der.toBase64();
+    QByteArray body;
+    body.reserve(b64.size() + b64.size() / 64 + 2);
+    for (int i = 0; i < b64.size(); i += 64) {
+        body += b64.mid(i, 64);
+        body += '\n';
+    }
+    return QByteArray("-----BEGIN CERTIFICATE-----\n") + body
+           + "-----END CERTIFICATE-----\n";
+}
+
+// 信任库文件存在且内容指纹与呈现证书一致（防陈旧/被替换文件）。
+bool trustFileMatches(const OpcUaTrustStore& store, const QByteArray& der)
+{
+    QFile f(store.pathFor(der));
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    QByteArray pem = f.readAll();
+    if (pem.isEmpty())
+        return false;
+    if (pem.contains("-----BEGIN") && !pem.endsWith('\0'))
+        pem.append('\0');
+
+    mbedtls_x509_crt crt;
+    mbedtls_x509_crt_init(&crt);
+    const int rc = mbedtls_x509_crt_parse(
+        &crt, reinterpret_cast<const unsigned char*>(pem.constData()),
+        static_cast<size_t>(pem.size()));
+    bool match = false;
+    if (rc == 0 && crt.raw.p && crt.raw.len > 0) {
+        const QByteArray fileDer(reinterpret_cast<const char*>(crt.raw.p),
+                                 static_cast<int>(crt.raw.len));
+        match = certificateFingerprintHex(fileDer) == certificateFingerprintHex(der);
+    }
+    mbedtls_x509_crt_free(&crt);
+    return match;
+}
+
+// 私钥口令回调：只从上下文取口令，绝不回退 stdin。
+UA_StatusCode opcuaPrivateKeyPasswordCallback(UA_ClientConfig* cc, UA_ByteString* password)
+{
+    auto* ctx = static_cast<OpcUaPrivateKeyContext*>(cc->clientContext);
+    QByteArray bytes;
+    if (!ctx || !privateKeyPasswordFromContext(*ctx, bytes))
+        return UA_STATUSCODE_BADDECODINGERROR;
+    const UA_StatusCode rc =
+        UA_ByteString_allocBuffer(password, static_cast<size_t>(bytes.size()));
+    if (rc == UA_STATUSCODE_GOOD)
+        memcpy(password->data, bytes.constData(), static_cast<size_t>(bytes.size()));
+    secureWipe(bytes);
+    return rc;
+}
+
+// TOFU 校验器：只在回调内记录 pending，不弹窗、不重连。
+// 它在 UA_Client_connect / runIterate 内部执行，此时适配器 m_clientMutex 已由调用方持有，
+// 故对 m_tofuState 的写入与 takePendingServerCertificate 的读取互斥。
+UA_StatusCode tofuVerify(UA_CertificateGroup* group, const UA_ByteString* certificate)
+{
+    if (!group || !certificate || !certificate->data)
+        return UA_STATUSCODE_BADINTERNALERROR;
+    auto* state = static_cast<OpcUaTofuState*>(group->context);
+    if (!state)
+        return UA_STATUSCODE_BADINTERNALERROR;
+    TofuContext& ctx = state->tofu;
+
+    const QByteArray der(reinterpret_cast<const char*>(certificate->data),
+                         static_cast<int>(certificate->length));
+    const QByteArray fingerprint = certificateFingerprintHex(der);
+
+    // 过期检查先行（即使指纹已在信任库）。
+    UA_ByteString certCopy = *certificate;
+    UA_DateTime expiry = 0;
+    bool expired = true;
+    if (UA_CertificateUtils_getExpirationDate(&certCopy, &expiry) == UA_STATUSCODE_GOOD)
+        expired = expiry < UA_DateTime_now();
+
+    OpcUaTrustStore store(QString::fromStdString(ctx.trustDir));
+    const bool trusted = trustFileMatches(store, der);
+
+    switch (decideTofu(trusted, expired)) {
+    case TofuDecision::Accept:
+        return UA_STATUSCODE_GOOD;
+    case TofuDecision::RejectExpired:
+        return UA_STATUSCODE_BADCERTIFICATETIMEINVALID;
+    case TofuDecision::RejectUnknown:
+    default: {
+        PendingServerCert pending;
+        pending.pem = pemFromDer(der).toStdString();
+        pending.fingerprintHex = fingerprint.toStdString();
+        UA_String subject = UA_STRING_NULL;
+        if (UA_CertificateUtils_getSubjectName(&certCopy, &subject) == UA_STATUSCODE_GOOD) {
+            pending.subject = uaStringToQString(subject).toStdString();
+            UA_String_clear(&subject);
+        }
+        ctx.pending = std::move(pending);
+        ctx.hasPending = true;
+        return UA_STATUSCODE_BADCERTIFICATEUNTRUSTED;
+    }
+    }
+}
+
+// 包装后的 clear：先还原原 context/clear，再调用原 clear（避免与 Memorystore 的所有权冲突）。
+void tofuVerifyClear(UA_CertificateGroup* group)
+{
+    if (!group)
+        return;
+    auto* state = static_cast<OpcUaTofuState*>(group->context);
+    if (!state)
+        return;
+    void* originalContext = state->originalContext;
+    void (*originalClear)(UA_CertificateGroup*) = state->originalClear;
+    group->context = originalContext;
+    group->clear = originalClear;
+    state->originalContext = nullptr;
+    state->originalClear = nullptr;
+    if (originalClear)
+        originalClear(group);
+}
+
+} // namespace
+
+// ============================================================
 // 构造 / 析构
 // ============================================================
 
@@ -178,17 +433,23 @@ OpcUaAdapter::OpcUaAdapter() = default;
 OpcUaAdapter::~OpcUaAdapter()
 {
     disconnect();
+    secureWipe(m_privateKeyCtx.passphrase);
+    m_securityConfig.clearPassphrase();
 }
 
 // ============================================================
 // IProtocolAdapter — 连接生命周期
 // ============================================================
 
-bool OpcUaAdapter::connect(const DeviceInfo& device, const AuthInfo& /*auth*/)
+bool OpcUaAdapter::connect(const DeviceInfo& device, const AuthInfo& auth)
 {
     // 串行化对 m_client 的访问；connect 内部调用 disconnect() 亦需锁（recursive）。
     std::lock_guard<std::recursive_mutex> lk(m_clientMutex);
     disconnect();
+
+    // 新一次连接：上一次的待确认证书不再有效（设计 §6.3「重试前清空」）。
+    m_tofuState.tofu.pending = {};
+    m_tofuState.tofu.hasPending = false;
 
     // 组装 endpoint URL
     QString url;
@@ -202,19 +463,22 @@ bool OpcUaAdapter::connect(const DeviceInfo& device, const AuthInfo& /*auth*/)
         }
     }
 
-    // --- 用 TRACE 级 logger 构造 client ---
-    // 关键：logging 必须在 UA_ClientConfig_setDefault 之前设好。setDefault 只在
-    // logging==NULL 时才创建（默认 INFO 级），且其后 certificateVerification/eventLoop
-    // /securityPolicies 等子结构都会引用同一 logger 指针——若事后替换会造成悬垂。
-    // （原代码调用 UA_Log_Stdout_withLevel 却丢弃了按值返回的 UA_Logger，等于空操作，
-    //   日志级别始终停留在 INFO，握手/会话阶段的 DEBUG/TRACE 全被过滤，故看不到失败细节。）
     UA_ClientConfig config;              // 值初始化整块清零
     memset(&config, 0, sizeof(config));
     config.timeout = 30000;
-    UA_StatusCode st = UA_ClientConfig_setDefault(&config);
-    if (st != UA_STATUSCODE_GOOD) {
-        setError(QStringLiteral("ClientConfig 初始化失败: ") + uaStatusToString(st));
-        return false;
+
+    if (m_securityConfig.security == OpcUaSecurityMode::Basic256Sha256_SignAndEncrypt) {
+        // 安全分支：configureSecureClient 按设计 §6.2 的 a→f 顺序装配，
+        // 内部由 setDefaultEncryption 调用 setDefault，故此处不再单独调用。
+        if (!configureSecureClient(config, auth))
+            return false;
+    } else {
+        // None 分支：保持既有行为（setDefault + 匿名）。
+        UA_StatusCode st = UA_ClientConfig_setDefault(&config);
+        if (st != UA_STATUSCODE_GOOD) {
+            setError(QStringLiteral("ClientConfig 初始化失败: ") + uaStatusToString(st));
+            return false;
+        }
     }
     // setDefault 已填充 None 安全策略 + 匿名认证的所有字段：
     //   securityPolicies[0]=None, securityPoliciesSize=1
@@ -237,8 +501,167 @@ bool OpcUaAdapter::connect(const DeviceInfo& device, const AuthInfo& /*auth*/)
         return false;
     }
 
+    // 连接成功：清空 pending（失败时保留给 UI 取走确认）。
+    m_tofuState.tofu.pending = {};
+    m_tofuState.tofu.hasPending = false;
+
     m_connected = true;
     m_lastError.clear();
+    return true;
+}
+
+void OpcUaAdapter::setSecurityConfig(const OpcUaSecurityConfig& cfg)
+{
+    std::lock_guard<std::recursive_mutex> lk(m_clientMutex);
+    m_securityConfig = cfg;
+    // 口令只保留一份：存在回调上下文里，配置副本立即擦除。
+    m_securityConfig.clearPassphrase();
+    secureWipe(m_privateKeyCtx.passphrase);
+    m_privateKeyCtx.passphrase = cfg.keyPassphrase;
+    // 信任目录与 ConfigStore 的 AppDataLocation 同源（设计 §6.4）。
+    m_tofuState.tofu.trustDir =
+        (QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+         + QStringLiteral("/opcua/trusted")).toStdString();
+}
+
+bool OpcUaAdapter::takePendingServerCertificate(PendingServerCert& out)
+{
+    std::lock_guard<std::recursive_mutex> lk(m_clientMutex);
+    if (!m_tofuState.tofu.hasPending)
+        return false;
+    out = m_tofuState.tofu.pending;
+    m_tofuState.tofu.pending = {};
+    m_tofuState.tofu.hasPending = false;
+    return true;
+}
+
+bool OpcUaAdapter::configureSecureClient(UA_ClientConfig& config, const AuthInfo& auth)
+{
+    const OpcUaSecurityConfig& cfg = m_securityConfig;
+
+    // --- 证书/私钥读取（保留长度，失败即错误返回）---
+    QByteArray certBytes, keyBytes;
+    QString readError;
+    if (!readFileBytes(QString::fromStdString(cfg.clientCertPath), certBytes, readError)
+        || !readFileBytes(QString::fromStdString(cfg.clientKeyPath), keyBytes, readError)) {
+        setError(readError);
+        return false;
+    }
+
+    UA_ByteString localCertificate = UA_BYTESTRING_NULL;
+    UA_ByteString privateKey = UA_BYTESTRING_NULL;
+    UA_StatusCode st = byteStringFromBytes(certBytes, localCertificate);
+    if (st == UA_STATUSCODE_GOOD)
+        st = byteStringFromBytes(keyBytes, privateKey);
+    if (st != UA_STATUSCODE_GOOD) {
+        UA_ByteString_clear(&localCertificate);
+        UA_ByteString_clear(&privateKey);
+        setError(QStringLiteral("证书/私钥内存分配失败: ") + uaStatusToString(st));
+        return false;
+    }
+
+    // 私钥带口令但未提供口令：明确提示（绝不回退 stdin）。
+    if (m_privateKeyCtx.passphrase.empty()
+        && (keyBytes.contains("ENCRYPTED PRIVATE KEY")
+            || keyBytes.contains("Proc-Type: 4,ENCRYPTED"))) {
+        UA_ByteString_clear(&localCertificate);
+        UA_ByteString_clear(&privateKey);
+        setError(QStringLiteral("私钥已加密，但未提供私钥口令"));
+        return false;
+    }
+
+    // applicationUri 先解析（只读证书，不改 config）；赋值放在 setDefaultEncryption 之后。
+    QString applicationUri;
+    QString uriError;
+    if (!applicationUriFromCertificate(localCertificate, applicationUri, uriError)) {
+        UA_ByteString_clear(&localCertificate);
+        UA_ByteString_clear(&privateKey);
+        setError(uriError);
+        return false;
+    }
+
+    // --- a. 私钥口令上下文与回调必须在 setDefaultEncryption 之前 ---
+    // 否则带口令私钥会走 open62541 的 fgets(stdin) 分支挂死进程。
+    config.clientContext = &m_privateKeyCtx;
+    config.privateKeyPasswordCallback = &opcuaPrivateKeyPasswordCallback;
+
+    // --- b. setDefaultEncryption（内部调用 setDefault；此前不得再调 setDefault）---
+    st = UA_ClientConfig_setDefaultEncryption(
+        &config, localCertificate, privateKey, nullptr, 0, nullptr, 0);
+    if (st != UA_STATUSCODE_GOOD) {
+        UA_ByteString_clear(&localCertificate);
+        UA_ByteString_clear(&privateKey);
+        UA_ClientConfig_clear(&config);
+        setError(QStringLiteral("安全配置初始化失败: ") + uaStatusToString(st));
+        return false;
+    }
+
+    // --- c. applicationUri 写 clientDescription（不是 config.applicationUri 过滤器字段）---
+    // 并校验它与证书 SAN URI 一致。
+    UA_String_clear(&config.clientDescription.applicationUri);
+    config.clientDescription.applicationUri =
+        UA_STRING_ALLOC(applicationUri.toUtf8().constData());
+    if (!config.clientDescription.applicationUri.data
+        || UA_CertificateUtils_verifyApplicationUri(
+               &localCertificate, &config.clientDescription.applicationUri)
+               != UA_STATUSCODE_GOOD) {
+        UA_ByteString_clear(&localCertificate);
+        UA_ByteString_clear(&privateKey);
+        UA_ClientConfig_clear(&config);
+        setError(QStringLiteral("applicationUri 与客户端证书 SAN URI 不匹配"));
+        return false;
+    }
+
+    // --- d. 安全模式 ---
+    config.securityMode = UA_MESSAGESECURITYMODE_SIGNANDENCRYPT;
+
+    // --- e. TOFU 校验器（必须在 b 之后：b 会重建 certificateVerification）---
+    m_tofuState.originalContext = config.certificateVerification.context;
+    m_tofuState.originalClear = config.certificateVerification.clear;
+    config.certificateVerification.context = &m_tofuState;
+    config.certificateVerification.verifyCertificate = &tofuVerify;
+    config.certificateVerification.clear = &tofuVerifyClear;
+
+    // --- f. 认证 ---
+    switch (cfg.auth) {
+    case OpcUaAuthMode::Anonymous:
+        break;   // setDefault 已给匿名 token
+    case OpcUaAuthMode::Username:
+        st = UA_ClientConfig_setAuthenticationUsername(
+            &config, auth.user.c_str(), auth.password.c_str());
+        break;
+    case OpcUaAuthMode::Certificate: {
+        // 私钥可能带口令：自行解密（口令来自上下文，不读 stdin）。
+        UA_ByteString passphrase = UA_BYTESTRING_NULL;
+        if (!m_privateKeyCtx.passphrase.empty()) {
+            passphrase.length = m_privateKeyCtx.passphrase.size();
+            passphrase.data =
+                reinterpret_cast<UA_Byte*>(m_privateKeyCtx.passphrase.data());
+        }
+        UA_ByteString decryptedKey = UA_BYTESTRING_NULL;
+        st = UA_CertificateUtils_decryptPrivateKey(privateKey, passphrase, &decryptedKey);
+        if (st == UA_STATUSCODE_GOOD) {
+            st = UA_ClientConfig_setAuthenticationCert(&config, localCertificate,
+                                                       decryptedKey);
+        }
+        if (decryptedKey.data) {
+            UA_ByteString_memZero(&decryptedKey);
+            UA_ByteString_clear(&decryptedKey);
+        }
+        break;
+    }
+    }
+
+    // 本地副本用完即擦除（安全策略内部已各自拷贝）。
+    UA_ByteString_memZero(&privateKey);
+    UA_ByteString_clear(&privateKey);
+    UA_ByteString_clear(&localCertificate);
+
+    if (st != UA_STATUSCODE_GOOD) {
+        setError(QStringLiteral("认证配置失败: ") + uaStatusToString(st));
+        UA_ClientConfig_clear(&config);
+        return false;
+    }
     return true;
 }
 

@@ -3,6 +3,7 @@
 #include "adapter/OpcUaSecurityConfig.h"
 #include "adapter/OpcUaTrustStore.h"
 #include "adapter/OpcUaTofuDecision.h"
+#include "adapter/OpcUaPrivateKeyContext.h"
 
 class TstOpcUaSecurity : public QObject {
     Q_OBJECT
@@ -46,6 +47,16 @@ private slots:
     }
     void tofu_trustedAccepted() {
         QCOMPARE(decideTofu(true, false), TofuDecision::Accept);
+    }
+    void privateKeyCallbackFillsPasswordFromContext() {
+        OpcUaPrivateKeyContext ctx; ctx.passphrase = "secret";
+        QByteArray out;
+        QVERIFY(privateKeyPasswordFromContext(ctx, out));
+        QCOMPARE(out, QByteArray("secret"));
+    }
+    void privateKeyMissingPassphraseReturnsError() {
+        OpcUaPrivateKeyContext ctx; QByteArray out;
+        QVERIFY(!privateKeyPasswordFromContext(ctx, out));
     }
 };
 QTEST_MAIN(TstOpcUaSecurity)
