@@ -129,6 +129,18 @@ if(_qt_core_dll)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
 endif()
 
+# --- OPC UA 安全纯逻辑测试（配置校验 / 信任库 / TOFU 判定，仅头文件，不触网）---
+# 注：注册位置刻意在 _qt_bin_dir 计算之后（同 tst_relay_addr 口径），否则
+#     ENVIRONMENT_MODIFICATION 在 configure 期取到空值，ctest 直跑将报 0xc0000135。
+add_executable(tst_opcua_security opcua_security/tst_opcua_security.cpp)
+target_include_directories(tst_opcua_security PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_opcua_security PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME tst_opcua_security COMMAND tst_opcua_security)
+if(_qt_bin_dir)
+    set_tests_properties(tst_opcua_security PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
+
 # --- NetRelayTool 组播/转发地址校验单元测试（纯逻辑，仅依赖 NetRelayTypes.h 头）---
 add_executable(tst_relay_addr
     NetRelayTool/tst_relay_addr.cpp
