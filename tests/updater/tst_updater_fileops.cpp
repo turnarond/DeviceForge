@@ -20,6 +20,10 @@
 #include <QFileInfo>
 
 #include "updater/UpdaterFileOps.h"
+#include "updater/UpdaterLog.h"
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
 #include "updater/UpdateDownloadSink.h"
 #include "updater/RollbackDecision.h"
 
@@ -185,6 +189,28 @@ private slots:
         QCOMPARE(sink.write("c", 1), std::size_t(0));
         QVERIFY(sink.limitExceeded());
         QCOMPARE(sink.bytesWritten(), qint64(2));
+    }
+    void logFileWritesUtf8Chinese()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("更新日志.txt"));
+        FILE* f = _wfopen(path.toStdWString().c_str(), L"w");
+        QVERIFY(f);
+        QVERIFY(initUtf8Log(f));
+        fwprintf(f, L"manifest: %ls\n", path.toStdWString().c_str());
+        fclose(f);
+
+        QFile rf(path);
+        QVERIFY(rf.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(rf.readAll());
+        QVERIFY(text.contains(QStringLiteral("manifest: ")));
+        QVERIFY(text.contains(path));
+    }
+
+    void initUtf8Log_nullReturnsFalse()
+    {
+        QVERIFY(!initUtf8Log(nullptr));
     }
 };
 

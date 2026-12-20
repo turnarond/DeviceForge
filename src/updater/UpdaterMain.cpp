@@ -16,6 +16,7 @@
 #include <string>
 #include "UpdaterFileOps.h"    // 文件操作原语（copyDirectory/removeDirectory/restoreDirectory，可测共享层）
 #include "UpdaterJson.h"       // unescapeJsonString（manifest 路径往返一致）
+#include "UpdaterLog.h"        // initUtf8Log（日志流 UTF-8，中文路径不丢字）
 #include "RollbackDecision.h"  // decideRollback/rollbackMessage（回滚结果判定，可测纯函数）
 
 namespace {
@@ -156,7 +157,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     }
     LocalFree(wargv);
 
-    if (!logPath.empty()) g_logFile = _wfopen(logPath.c_str(), L"a");
+    if (!logPath.empty()) {
+        g_logFile = _wfopen(logPath.c_str(), L"a");
+        initUtf8Log(g_logFile);
+    }
     log(L"=== Updater 启动 ===\n");
     log(L"manifest: %ls\n", manifestPath.c_str());
 
