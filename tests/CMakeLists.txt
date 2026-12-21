@@ -417,6 +417,9 @@ endif()
 add_executable(tst_panel_async
     panel_async/tst_panel_async.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileBrowserPanel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearch.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchDialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/LocalFileSource.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/DirCompare.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileEncoding.cpp
@@ -960,6 +963,9 @@ add_executable(tst_deploy_toolbar_layout
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/framework/ToolWidget.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileBrowserPanel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearch.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchDialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/LocalFileSource.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/RemoteFileSource.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/DirCompare.cpp

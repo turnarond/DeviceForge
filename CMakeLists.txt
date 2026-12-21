@@ -234,6 +234,7 @@ set(SOURCES
     src/ui/FileBrowserPanel.cpp
     src/ui/FileSearch.cpp
     src/ui/FileSearchEngine.cpp
+    src/ui/FileSearchDialog.cpp
     src/ui/LocalFileSource.cpp
     src/ui/RemoteFileSource.cpp
     src/ui/DirCompare.cpp

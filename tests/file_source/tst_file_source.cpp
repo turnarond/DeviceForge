@@ -54,6 +54,12 @@ private slots:
         QVERIFY(src.connect({}, {}));
         QVERIFY(src.isConnected());
     }
+    // 身份补充：本地源声明 isLocal（文件搜索等仅本地能力据此判定）
+    void localSourceReportsLocal()
+    {
+        LocalFileSource source;
+        QVERIFY(source.isLocal());
+    }
     // v2.12 文件管理增强：本地条目填充 owner（与 QFileInfo::owner 口径一致；
     // 平台取不到时允许为空串——面板显示 —，但不得崩溃）
     void local_list_fillsOwner() {
