@@ -232,6 +232,8 @@ set(SOURCES
     src/ui/NavBar.cpp
     src/ui/DeviceBusWidget.cpp
     src/ui/FileBrowserPanel.cpp
+    src/ui/FileSearch.cpp
+    src/ui/FileSearchEngine.cpp
     src/ui/LocalFileSource.cpp
     src/ui/RemoteFileSource.cpp
     src/ui/DirCompare.cpp

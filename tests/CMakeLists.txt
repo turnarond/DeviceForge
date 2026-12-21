@@ -1101,3 +1101,16 @@ if(_qt_bin_dir)
     set_tests_properties(tst_modbus_loopback PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
 endif()
+# --- 本地文件搜索（FileSearch 纯函数 + FileSearchEngine 后台扫描）---
+add_executable(tst_file_search
+    file_search/tst_file_search.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearch.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchEngine.cpp
+)
+target_include_directories(tst_file_search PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_file_search PRIVATE Qt6::Core Qt6::Concurrent Qt6::Test)
+add_test(NAME tst_file_search COMMAND tst_file_search)
+if(_qt_bin_dir)
+    set_tests_properties(tst_file_search PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
