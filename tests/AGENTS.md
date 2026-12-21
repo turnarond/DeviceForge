@@ -24,6 +24,8 @@
 | modbus/ | tst_modbus_page | ModbusWidget 双栏 + 两视图模型 | QtTest UI 回归 |
 | modbus/ | tst_modbus_loopback | ModbusBackend↔QModbusTcpServer 本机环回 | 环回集成（GUILESS） |
 | opcua_encode/ | tst_opcua_encode(.c) / tst_opcua_loopback | open62541 编解码 | C 语言直测 |
+| opcua_security/ | tst_opcua_security | OpcUaSecurityConfig / OpcUaTrustStore / OpcUaTofuDecision / OpcUaPrivateKeyContext / OpcUaTrustPrompt 纯逻辑（含 TOFU 叶子证书归一化、PEM 往返、信任文件内容校验） | 纯逻辑（仅头文件） |
+| opcua_security/ | tst_opcua_secure_loopback | OpcUaAdapter 安全链路：Basic256Sha256 环回、TOFU 确认/拒绝、匿名/用户名/证书认证、错误密码、notBefore 时间窗、证书私钥配对（证书运行时生成，端口 48450/48451 挂 RESOURCE_LOCK） | 环回集成 |
 | panel_async/ | tst_panel_async | FileBrowserPanel 异步加载 | 异步竞态回归（代际令牌） |
 | remote_model/ sftp/ telnet/ theme/ | 各自 tst_* | 远程模型/SFTP 计划/Telnet 超时/QSS 像素 | 见各子目录 |
 | WebSocketTool/ | tst_ws_event_types / tst_ws_page_layout / tst_ws_loopback | WsEventTypes.h 纯逻辑 / 双栏页面布局 / 本机 Server↔Client 环回 | 纯逻辑 + QtTest UI 回归 + 环回集成 |

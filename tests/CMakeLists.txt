@@ -155,6 +155,10 @@ target_link_libraries(tst_opcua_secure_loopback PRIVATE
     Qt6::Core Qt6::Network Qt6::Test open62541
 )
 add_test(NAME tst_opcua_secure_loopback COMMAND tst_opcua_secure_loopback)
+# 固定端口 48450/48451：声明为独占资源，并行 ctest 时不会有两轮同时占用端口。
+# （与 TIMEOUT 先例同理，置于 _qt_bin_dir 守卫之外，保证无条件生效。）
+set_tests_properties(tst_opcua_secure_loopback PROPERTIES
+    RESOURCE_LOCK opcua_secure_loopback_port)
 if(_qt_bin_dir)
     set_tests_properties(tst_opcua_secure_loopback PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")

@@ -73,7 +73,8 @@ bool writeFile(const QString& path, const QByteArray& data, QString& errorOut)
 
 bool generateTestCertificate(const QString& commonName, const QString& sanUri,
                              const QString& certPath, const QString& keyPath,
-                             QString& errorOut)
+                             QString& errorOut, const QDateTime& notBefore,
+                             const QDateTime& notAfter)
 {
     errorOut.clear();
     if (commonName.isEmpty() || sanUri.isEmpty()) {
@@ -124,8 +125,17 @@ bool generateTestCertificate(const QString& commonName, const QString& sanUri,
         return false;
     }
 
-    // 4) 有效期（UTC："YYYYMMDDhhmmss"）。
-    ret = mbedtls_x509write_crt_set_validity(&ctx.crt, "20260101000000", "20360101000000");
+    // 4) 有效期（UTC："YYYYMMDDhhmmss"）。默认相对当前时间，不硬编码年份，
+    //    否则测试证书会在某一年之后集体过期（或在未来日期前不可用）。
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    const QDateTime validFrom = notBefore.isValid() ? notBefore : now.addDays(-1);
+    const QDateTime validUntil = notAfter.isValid() ? notAfter : now.addYears(10);
+    const QByteArray validFromStr =
+        validFrom.toUTC().toString(QStringLiteral("yyyyMMddhhmmss")).toLatin1();
+    const QByteArray validUntilStr =
+        validUntil.toUTC().toString(QStringLiteral("yyyyMMddhhmmss")).toLatin1();
+    ret = mbedtls_x509write_crt_set_validity(&ctx.crt, validFromStr.constData(),
+                                            validUntilStr.constData());
     if (ret != 0) {
         errorOut = mbedError(QStringLiteral("设置证书有效期"), ret);
         return false;

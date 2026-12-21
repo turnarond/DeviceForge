@@ -185,10 +185,12 @@ struct OpcUaMonContext {
 //   - open62541 对单个 UA_Client 另有 clientMutex：UA_Client_connect 全程持锁，
 //     __Client_Service 与事件循环回调（含证书校验回调）同样在锁内执行
 //     （open62541.c 的 lockClient/unlockClient）；
-//   - 每个 UA_Client 拥有独立的 mbedTLS entropy/DRBG/pk 上下文（按 SecurityPolicy 实例），
-//     且 open62541 不调用 PSA API（open62541.c 中 'psa_' 零命中；MBEDTLS_USE_PSA_CRYPTO 未定义）。
-// 因此不存在对同一 mbedTLS 上下文的并发访问，无需启用 MBEDTLS_THREADING_C；
-// 若将来把 UA_Client 共享给更多线程或绕开适配器直接调 mbedTLS，需重新评估。
+//   - 每个 UA_Client 拥有独立的 mbedTLS entropy/DRBG/pk 上下文（按 SecurityPolicy 实例）。
+// PSACrypto 依据：mbedtls_config.h 默认启用了 MBEDTLS_PSA_CRYPTO_C，但 PSA 子系统只在
+// 真正调用 PSA API 时才初始化并访问其进程级全局状态；本链路没有任何 PSA 调用路径——
+// open62541.c 中 'psa_' 零命中、MBEDTLS_USE_PSA_CRYPTO 未定义、本仓代码也不调 PSA。
+// 因此不存在对同一 mbedTLS/PSA 上下文的并发访问，无需启用 MBEDTLS_THREADING_C；
+// 若将来把 UA_Client 共享给更多线程、绕开适配器直接调 mbedTLS，或引入 PSA 调用，需重新评估。
 namespace {
 
 // 安全擦除：复用 open62541 的 UA_ByteString_memZero（Windows 上即 SecureZeroMemory）。
@@ -250,11 +252,15 @@ UA_StatusCode byteStringFromBytes(const QByteArray& bytes, UA_ByteString& out)
     return UA_STATUSCODE_GOOD;
 }
 
-// 从 X.509 证书的 SAN URI 取 applicationUri（PEM 解析要求缓冲区含结尾 NUL）。
+// 从 X.509 证书的 SAN URI 取 applicationUri（PEM 解析要求缓冲区含结尾 NUL），
+// 同时输出叶子证书的 DER：mbedTLS 后端把安全策略的 localCertificate 存为叶子 DER，
+// 证书用户令牌必须与之逐字节相等才能匹配端点策略。
 bool applicationUriFromCertificate(const UA_ByteString& certificate,
-                                   QString& uriOut, QString& errorOut)
+                                   QString& uriOut, QByteArray& leafDerOut,
+                                   QString& errorOut)
 {
     uriOut.clear();
+    leafDerOut.clear();
     errorOut.clear();
 
     mbedtls_x509_crt crt;
@@ -289,6 +295,9 @@ bool applicationUriFromCertificate(const UA_ByteString& certificate,
         }
         mbedtls_x509_free_subject_alt_name(&san);
     }
+    // 链式证书时 crt.raw 只含第一张（叶子）证书。
+    leafDerOut = QByteArray(reinterpret_cast<const char*>(crt.raw.p),
+                            static_cast<int>(crt.raw.len));
     mbedtls_x509_crt_free(&crt);
 
     if (uriOut.isEmpty()) {
@@ -327,21 +336,42 @@ UA_StatusCode tofuVerify(UA_CertificateGroup* group, const UA_ByteString* certif
         return UA_STATUSCODE_BADINTERNALERROR;
     TofuContext& ctx = state->tofu;
 
-    const QByteArray der(reinterpret_cast<const char*>(certificate->data),
-                         static_cast<int>(certificate->length));
+    // 归一化到叶子证书：服务器可能下发整段证书链，后续过期/指纹/信任判定
+    // 都必须针对第一张证书（否则链的指纹永远不会命中信任库）。
+    const QByteArray der = firstCertificateDer(
+        QByteArray(reinterpret_cast<const char*>(certificate->data),
+                   static_cast<int>(certificate->length)));
+    if (der.isEmpty())
+        return UA_STATUSCODE_BADCERTIFICATEINVALID;
     const QByteArray fingerprint = certificateFingerprintHex(der);
 
-    // 过期检查先行（即使指纹已在信任库）。
-    UA_ByteString certCopy = *certificate;
+    // 时间窗检查先行（即使指纹已在信任库）：过期与“尚未生效”都拒绝。
+    UA_ByteString certView;
+    certView.length = static_cast<size_t>(der.size());
+    certView.data = reinterpret_cast<UA_Byte*>(const_cast<char*>(der.constData()));
     UA_DateTime expiry = 0;
     bool expired = true;
-    if (UA_CertificateUtils_getExpirationDate(&certCopy, &expiry) == UA_STATUSCODE_GOOD)
+    if (UA_CertificateUtils_getExpirationDate(&certView, &expiry) == UA_STATUSCODE_GOOD)
         expired = expiry < UA_DateTime_now();
+
+    // UA_CertificateUtils 只给出到期时间，notBefore 另用 mbedTLS 解析判断。
+    bool notYetValid = false;
+    {
+        mbedtls_x509_crt crt;
+        mbedtls_x509_crt_init(&crt);
+        if (mbedtls_x509_crt_parse(
+                &crt, reinterpret_cast<const unsigned char*>(der.constData()),
+                static_cast<size_t>(der.size())) == 0
+            && mbedtls_x509_time_is_future(&crt.valid_from) == 1) {
+            notYetValid = true;
+        }
+        mbedtls_x509_crt_free(&crt);
+    }
 
     OpcUaTrustStore store(QString::fromStdString(ctx.trustDir));
     const bool trusted = trustFileMatches(store, der);
 
-    switch (decideTofu(trusted, expired)) {
+    switch (decideTofu(trusted, expired || notYetValid)) {
     case TofuDecision::Accept:
         return UA_STATUSCODE_GOOD;
     case TofuDecision::RejectExpired:
@@ -352,7 +382,7 @@ UA_StatusCode tofuVerify(UA_CertificateGroup* group, const UA_ByteString* certif
         pending.pem = pemFromDer(der).toStdString();
         pending.fingerprintHex = fingerprint.toStdString();
         UA_String subject = UA_STRING_NULL;
-        if (UA_CertificateUtils_getSubjectName(&certCopy, &subject) == UA_STATUSCODE_GOOD) {
+        if (UA_CertificateUtils_getSubjectName(&certView, &subject) == UA_STATUSCODE_GOOD) {
             pending.subject = uaStringToQString(subject).toStdString();
             UA_String_clear(&subject);
         }
@@ -457,6 +487,9 @@ bool OpcUaAdapter::connect(const DeviceInfo& device, const AuthInfo& auth)
 
     m_client = UA_Client_newWithConfig(&config);
     if (!m_client) {
+        // 失败时 UA_Client_newWithConfig 不接管 config 的所有权（内部 error 路径
+        // 只清空自己的副本），调用方必须释放已分配的字段。
+        UA_ClientConfig_clear(&config);
         setError(QStringLiteral("OPC UA 客户端创建失败"));
         return false;
     }
@@ -525,31 +558,74 @@ bool OpcUaAdapter::configureSecureClient(UA_ClientConfig& config, const AuthInfo
 
     UA_ByteString localCertificate = UA_BYTESTRING_NULL;
     UA_ByteString privateKey = UA_BYTESTRING_NULL;
+    // 私钥是否带口令的判定在擦除内存副本之前完成。
+    const bool keyLooksEncrypted = keyBytes.contains("ENCRYPTED PRIVATE KEY")
+                                   || keyBytes.contains("Proc-Type: 4,ENCRYPTED");
     UA_StatusCode st = byteStringFromBytes(certBytes, localCertificate);
     if (st == UA_STATUSCODE_GOOD)
         st = byteStringFromBytes(keyBytes, privateKey);
+    // 私钥文件内容已复制进 UA_ByteString：QByteArray 副本立即擦除。
+    secureWipe(keyBytes);
     if (st != UA_STATUSCODE_GOOD) {
         UA_ByteString_clear(&localCertificate);
+        UA_ByteString_memZero(&privateKey);
         UA_ByteString_clear(&privateKey);
         setError(QStringLiteral("证书/私钥内存分配失败: ") + uaStatusToString(st));
         return false;
     }
 
     // 私钥带口令但未提供口令：明确提示（绝不回退 stdin）。
-    if (m_privateKeyCtx.passphrase.empty()
-        && (keyBytes.contains("ENCRYPTED PRIVATE KEY")
-            || keyBytes.contains("Proc-Type: 4,ENCRYPTED"))) {
+    if (m_privateKeyCtx.passphrase.empty() && keyLooksEncrypted) {
         UA_ByteString_clear(&localCertificate);
+        UA_ByteString_memZero(&privateKey);
         UA_ByteString_clear(&privateKey);
         setError(QStringLiteral("私钥已加密，但未提供私钥口令"));
         return false;
     }
 
+    // 连接前校验证书与私钥配对（公开 API UA_CertificateUtils_checkKeyPair）：
+    // 不匹配应当即给出明确错误，而不是等到 SecureChannel 握手被对端拒绝。
+    // 带口令私钥先用同一口令上下文解密（绝不读 stdin）再做配对检查。
+    {
+        UA_ByteString checkKey = privateKey;
+        UA_ByteString decryptedKey = UA_BYTESTRING_NULL;
+        UA_StatusCode pairSt = UA_STATUSCODE_GOOD;
+        if (keyLooksEncrypted) {
+            UA_ByteString passphrase = UA_BYTESTRING_NULL;
+            if (!m_privateKeyCtx.passphrase.empty()) {
+                passphrase.length = m_privateKeyCtx.passphrase.size();
+                passphrase.data =
+                    reinterpret_cast<UA_Byte*>(m_privateKeyCtx.passphrase.data());
+            }
+            pairSt = UA_CertificateUtils_decryptPrivateKey(privateKey, passphrase,
+                                                           &decryptedKey);
+            if (pairSt == UA_STATUSCODE_GOOD)
+                checkKey = decryptedKey;
+        }
+        if (pairSt == UA_STATUSCODE_GOOD)
+            pairSt = UA_CertificateUtils_checkKeyPair(&localCertificate, &checkKey);
+        if (decryptedKey.data) {
+            UA_ByteString_memZero(&decryptedKey);
+            UA_ByteString_clear(&decryptedKey);
+        }
+        if (pairSt != UA_STATUSCODE_GOOD) {
+            UA_ByteString_clear(&localCertificate);
+            UA_ByteString_memZero(&privateKey);
+            UA_ByteString_clear(&privateKey);
+            setError(QStringLiteral("客户端证书与私钥不匹配（或私钥无法解析）: ")
+                     + uaStatusToString(pairSt));
+            return false;
+        }
+    }
+
     // applicationUri 先解析（只读证书，不改 config）；赋值放在 setDefaultEncryption 之后。
     QString applicationUri;
+    QByteArray leafCertDer;
     QString uriError;
-    if (!applicationUriFromCertificate(localCertificate, applicationUri, uriError)) {
+    if (!applicationUriFromCertificate(localCertificate, applicationUri, leafCertDer,
+                                       uriError)) {
         UA_ByteString_clear(&localCertificate);
+        UA_ByteString_memZero(&privateKey);
         UA_ByteString_clear(&privateKey);
         setError(uriError);
         return false;
@@ -565,6 +641,7 @@ bool OpcUaAdapter::configureSecureClient(UA_ClientConfig& config, const AuthInfo
         &config, localCertificate, privateKey, nullptr, 0, nullptr, 0);
     if (st != UA_STATUSCODE_GOOD) {
         UA_ByteString_clear(&localCertificate);
+        UA_ByteString_memZero(&privateKey);
         UA_ByteString_clear(&privateKey);
         UA_ClientConfig_clear(&config);
         setError(QStringLiteral("安全配置初始化失败: ") + uaStatusToString(st));
@@ -581,6 +658,7 @@ bool OpcUaAdapter::configureSecureClient(UA_ClientConfig& config, const AuthInfo
                &localCertificate, &config.clientDescription.applicationUri)
                != UA_STATUSCODE_GOOD) {
         UA_ByteString_clear(&localCertificate);
+        UA_ByteString_memZero(&privateKey);
         UA_ByteString_clear(&privateKey);
         UA_ClientConfig_clear(&config);
         setError(QStringLiteral("applicationUri 与客户端证书 SAN URI 不匹配"));
@@ -616,7 +694,13 @@ bool OpcUaAdapter::configureSecureClient(UA_ClientConfig& config, const AuthInfo
         UA_ByteString decryptedKey = UA_BYTESTRING_NULL;
         st = UA_CertificateUtils_decryptPrivateKey(privateKey, passphrase, &decryptedKey);
         if (st == UA_STATUSCODE_GOOD) {
-            st = UA_ClientConfig_setAuthenticationCert(&config, localCertificate,
+            // 必须传叶子 DER（不是 PEM）：mbedTLS 后端的安全策略把 localCertificate
+            // 存为叶子 DER，令牌证书与之逐字节比较才能匹配。
+            UA_ByteString authCertificate = UA_BYTESTRING_NULL;
+            authCertificate.length = static_cast<size_t>(leafCertDer.size());
+            authCertificate.data =
+                reinterpret_cast<UA_Byte*>(leafCertDer.data());
+            st = UA_ClientConfig_setAuthenticationCert(&config, authCertificate,
                                                        decryptedKey);
         }
         if (decryptedKey.data) {

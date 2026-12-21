@@ -47,6 +47,43 @@ inline QByteArray derFromPemFirstCertificate(const QByteArray& pem)
     return QByteArray::fromBase64(b64);
 }
 
+// 归一化到叶子证书：服务器可能下发整段证书链（open62541 把端点的
+// serverCertificate 原样交给校验器，见 open62541.c 的 __Client_setSecurityPolicy），
+// 而 TOFU 只应对第一张（叶子）证书做过期/指纹/信任判定。
+//   - PEM：取首个 BEGIN/END 块（与 mbedTLS 解析多块 PEM 的行为一致）；
+//   - DER：按 ASN.1 TLV 头解析首个证书的长度（与 open62541 的 getLeafCertificate 同法：
+//     SEQUENCE 0x30 + 长度；单证书时返回全部字节）。
+// 解析失败时原样返回：后续过期检查/指纹匹配会自然拒绝，而不是把坏数据当可信。
+inline QByteArray firstCertificateDer(const QByteArray& certificateBytes)
+{
+    if (certificateBytes.isEmpty())
+        return {};
+    // PEM 以 '-' 开头；DER 证书必以 SEQUENCE 标记 0x30 开头。
+    if (static_cast<unsigned char>(certificateBytes.at(0)) != 0x30)
+        return derFromPemFirstCertificate(certificateBytes);
+
+    const auto* data = reinterpret_cast<const unsigned char*>(certificateBytes.constData());
+    const int size = certificateBytes.size();
+    if (size < 2)
+        return certificateBytes;
+
+    int headerLen = 2;
+    int contentLen = data[1];
+    if (contentLen & 0x80) {
+        const int lenBytes = contentLen & 0x7F;
+        if (lenBytes == 0 || lenBytes > 4 || 2 + lenBytes > size)
+            return certificateBytes;
+        contentLen = 0;
+        for (int i = 0; i < lenBytes; ++i)
+            contentLen = (contentLen << 8) | data[2 + i];
+        headerLen = 2 + lenBytes;
+    }
+    const int total = headerLen + contentLen;
+    if (total <= 0 || total > size)
+        return certificateBytes;
+    return certificateBytes.left(total);
+}
+
 // 与 ConfigStore 的 AppDataLocation 同源的信任目录：adapter 判定与 UI 写入
 // 共用此函数，避免两处路径字面量漂移。
 inline QString opcUaTrustDirectory()

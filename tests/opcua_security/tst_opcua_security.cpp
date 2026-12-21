@@ -6,6 +6,28 @@
 #include "adapter/OpcUaPrivateKeyContext.h"
 #include "tools/OpcUaClientTool/OpcUaTrustPrompt.h"
 
+namespace {
+// 构造一个 DER SEQUENCE（TLV），长度用短/长格式编码；用于模拟单证书与证书链。
+QByteArray derSequence(const QByteArray& content)
+{
+    QByteArray out;
+    out.append(static_cast<char>(0x30));
+    const int len = content.size();
+    if (len < 0x80) {
+        out.append(static_cast<char>(len));
+    } else if (len <= 0xFF) {
+        out.append(static_cast<char>(0x81));
+        out.append(static_cast<char>(len));
+    } else {
+        out.append(static_cast<char>(0x82));
+        out.append(static_cast<char>((len >> 8) & 0xFF));
+        out.append(static_cast<char>(len & 0xFF));
+    }
+    out.append(content);
+    return out;
+}
+} // namespace
+
 class TstOpcUaSecurity : public QObject {
     Q_OBJECT
 private slots:
@@ -133,6 +155,37 @@ private slots:
         QTemporaryDir dir; QVERIFY(dir.isValid());
         OpcUaTrustStore store(dir.path());
         QVERIFY(!trustFileMatches(store, QByteArray("not-there")));
+    }
+
+    // --- TOFU 叶子证书归一化：服务端可能下发证书链，只取第一张 ---
+    void firstCertificateDer_emptyInput() {
+        QVERIFY(firstCertificateDer({}).isEmpty());
+    }
+    void firstCertificateDer_singlePem() {
+        const QByteArray der("single-cert-der-bytes");
+        QCOMPARE(firstCertificateDer(pemFromDer(der)), der);
+    }
+    void firstCertificateDer_multiBlockPemTakesFirst() {
+        const QByteArray leaf("leaf-der"), issuer("issuer-der");
+        QCOMPARE(firstCertificateDer(pemFromDer(leaf) + pemFromDer(issuer)), leaf);
+    }
+    void firstCertificateDer_singleDer() {
+        const QByteArray cert = derSequence(QByteArray(300, 'x')); // 触发 0x82 长格式
+        QCOMPARE(firstCertificateDer(cert), cert);
+    }
+    void firstCertificateDer_derChainTakesFirst() {
+        const QByteArray leaf = derSequence(QByteArray(300, 'l'));
+        const QByteArray issuer = derSequence(QByteArray(200, 'i'));
+        QCOMPARE(firstCertificateDer(leaf + issuer), leaf);
+    }
+    void firstCertificateDer_malformedDerReturnedUnchanged() {
+        QByteArray bad;
+        bad.append(static_cast<char>(0x30));
+        bad.append(static_cast<char>(0x82));
+        bad.append(static_cast<char>(0xFF));
+        bad.append(static_cast<char>(0xFF));
+        bad.append("short");
+        QCOMPARE(firstCertificateDer(bad), bad);
     }
 };
 QTEST_MAIN(TstOpcUaSecurity)

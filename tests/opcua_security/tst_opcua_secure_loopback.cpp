@@ -7,12 +7,16 @@
  *   - 用户信任服务端证书后重连 → 成功；
  *   - pending 后拒绝 → 不落文件、保持断开；
  *   - 双向信任后读 / 写 / DataChange 订阅全链路；
- *   - 客户端证书与私钥不匹配 → 连接被拒绝且有明确错误。
+ *   - 用户名/密码认证：正确凭据成功，错误密码被明确拒绝；
+ *   - 证书认证（X.509 用户令牌）；
+ *   - 服务端证书尚未生效（notBefore 在未来）→ 即使已信任也拒绝。
+ *   - 客户端证书与私钥不匹配 → 连接前即被拒绝且有明确错误。
  *
  * 测试证书全部在 QTemporaryDir 中现生成（TestCertFactory），信任库也注入到
  * QTemporaryDir（OpcUaSecurityConfig::trustDir），绝不触碰真实用户目录。
  */
 #include <QtTest>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -34,8 +38,11 @@
 namespace {
 
 constexpr quint16 kServerPort = 48450;
+constexpr quint16 kFutureCertServerPort = 48451;
 constexpr const char* kServerUri = "urn:DeviceForge:test:server";
 constexpr const char* kClientUri = "urn:DeviceForge:test:client";
+constexpr const char* kTestUser = "opcua-test-user";
+constexpr const char* kTestPassword = "opcua-test-password";
 
 QByteArray readAllBytes(const QString& path)
 {
@@ -72,8 +79,10 @@ struct SecureTestServer {
 
     ~SecureTestServer() { stop(); }
 
+    // logins：用户名/密码列表（空 = 只允许匿名）。匿名始终允许，既有用例不受影响。
     bool start(const QByteArray& certPem, const QByteArray& keyPem,
-               const QByteArray& trustedClientDer, quint16 port, QString& errorOut)
+               const QByteArray& trustedClientDer, quint16 port, QString& errorOut,
+               const QList<QPair<QByteArray, QByteArray>>& logins = {})
     {
         errorOut.clear();
         server = UA_Server_new();
@@ -129,8 +138,22 @@ struct SecureTestServer {
             st = UA_ServerConfig_addSecurityPolicyNone(conf, &cert);
         if (st == UA_STATUSCODE_GOOD)
             st = UA_ServerConfig_addSecurityPolicyBasic256Sha256(conf, &cert, &key);
-        if (st == UA_STATUSCODE_GOOD)
-            st = UA_AccessControl_default(conf, true, nullptr, 0, nullptr);
+        if (st == UA_STATUSCODE_GOOD) {
+            // 用户名/密码令牌列表（UA_AccessControl_default 会深拷贝，调用后即可释放）。
+            QVector<UA_UsernamePasswordLogin> uaLogins;
+            uaLogins.reserve(logins.size());
+            for (const auto& login : logins) {
+                UA_UsernamePasswordLogin entry;
+                entry.username = UA_STRING(const_cast<char*>(login.first.constData()));
+                entry.password.length = static_cast<size_t>(login.second.size());
+                entry.password.data =
+                    reinterpret_cast<UA_Byte*>(const_cast<char*>(login.second.constData()));
+                uaLogins.append(entry);
+            }
+            st = UA_AccessControl_default(conf, true, nullptr,
+                                          static_cast<size_t>(uaLogins.size()),
+                                          uaLogins.isEmpty() ? nullptr : uaLogins.data());
+        }
         if (st == UA_STATUSCODE_GOOD)
             st = UA_ServerConfig_addAllEndpoints(conf);
 
@@ -227,13 +250,18 @@ private slots:
     void acceptedServerCertReconnects();
     void rejectedServerCertLeavesNoFile();
     void secureLoopback_readWriteSubscribe();
+    void usernameAuthSucceeds();
+    void wrongPasswordFailsWithMessage();
+    void certificateAuthSucceeds();
+    void futureNotBeforeServerCertRejectedEvenIfTrusted();
     void certKeyMismatchRejectedBeforeConnect();
 
 private:
     OpcUaSecurityConfig securityConfig() const;
-    DeviceInfo deviceInfo() const;
+    DeviceInfo deviceInfo(quint16 port = kServerPort) const;
     QByteArray serverCertDer() const;
     QByteArray clientCertDer() const;
+    bool trustServerCertificate(const QByteArray& der) const;
 
     QTemporaryDir m_certDir;   // 证书/私钥
     QTemporaryDir m_trustTemp; // 信任库（设计 §6.6：测试用临时信任目录）
@@ -242,6 +270,8 @@ private:
     QString m_clientCertPath;
     QString m_clientKeyPath;
     QString m_otherKeyPath;
+    QString m_futureServerCertPath;
+    QString m_futureServerKeyPath;
     QString m_trustDir;
     SecureTestServer m_server;
 };
@@ -257,6 +287,8 @@ void TstOpcUaSecureLoopback::initTestCase()
     m_clientCertPath = m_certDir.filePath(QStringLiteral("client.pem"));
     m_clientKeyPath = m_certDir.filePath(QStringLiteral("client.key"));
     m_otherKeyPath = m_certDir.filePath(QStringLiteral("other.key"));
+    m_futureServerCertPath = m_certDir.filePath(QStringLiteral("server-future.pem"));
+    m_futureServerKeyPath = m_certDir.filePath(QStringLiteral("server-future.key"));
 
     QString err;
     QVERIFY2(generateTestCertificate(QStringLiteral("DeviceForge Test Server"),
@@ -274,8 +306,19 @@ void TstOpcUaSecureLoopback::initTestCase()
                                      m_otherKeyPath, err),
              qPrintable(err));
 
+    // 尚未生效的服务端证书（notBefore 在未来）：用于时间窗拒绝用例。
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    QVERIFY2(generateTestCertificate(QStringLiteral("DeviceForge Test Future Server"),
+                                     QString::fromLatin1(kServerUri), m_futureServerCertPath,
+                                     m_futureServerKeyPath, err,
+                                     now.addDays(1), now.addYears(10)),
+             qPrintable(err));
+
+    // 服务端同时允许匿名与用户名/密码（既有匿名用例不受影响）。
+    const QList<QPair<QByteArray, QByteArray>> logins = {
+        {QByteArray(kTestUser), QByteArray(kTestPassword)}};
     QVERIFY2(m_server.start(readAllBytes(m_serverCertPath), readAllBytes(m_serverKeyPath),
-                            clientCertDer(), kServerPort, err),
+                            clientCertDer(), kServerPort, err, logins),
              qPrintable(err));
 }
 
@@ -301,11 +344,11 @@ OpcUaSecurityConfig TstOpcUaSecureLoopback::securityConfig() const
     return cfg;
 }
 
-DeviceInfo TstOpcUaSecureLoopback::deviceInfo() const
+DeviceInfo TstOpcUaSecureLoopback::deviceInfo(quint16 port) const
 {
     DeviceInfo d;
     d.ip = "127.0.0.1";
-    d.port = kServerPort;
+    d.port = port;
     d.protocol = "opcua";
     return d;
 }
@@ -318,6 +361,13 @@ QByteArray TstOpcUaSecureLoopback::serverCertDer() const
 QByteArray TstOpcUaSecureLoopback::clientCertDer() const
 {
     return derFromPemFirstCertificate(readAllBytes(m_clientCertPath));
+}
+
+bool TstOpcUaSecureLoopback::trustServerCertificate(const QByteArray& der) const
+{
+    OpcUaTrustStore store(m_trustDir);
+    QString err;
+    return store.add(der, pemFromDer(der), err);
 }
 
 void TstOpcUaSecureLoopback::untrustedServerCertFailsAndWritesNothing()
@@ -438,21 +488,100 @@ void TstOpcUaSecureLoopback::secureLoopback_readWriteSubscribe()
     QVERIFY(!adapter.isConnected());
 }
 
+void TstOpcUaSecureLoopback::usernameAuthSucceeds()
+{
+    QVERIFY(trustServerCertificate(serverCertDer()));
+
+    OpcUaSecurityConfig cfg = securityConfig();
+    cfg.auth = OpcUaAuthMode::Username;
+    OpcUaAdapter adapter;
+    adapter.setSecurityConfig(cfg);
+
+    AuthInfo auth;
+    auth.user = kTestUser;
+    auth.password = kTestPassword;
+    QVERIFY2(adapter.connect(deviceInfo(), auth), adapter.lastError().c_str());
+    QVERIFY(adapter.isConnected());
+
+    // 会话已激活：读服务器 CurrentTime（ns=0;i=2258）。
+    const QString timeNode = QStringLiteral("ns=0;i=2258");
+    QVERIFY(adapter.readNodes({timeNode}).value(timeNode).isValid());
+    adapter.disconnect();
+}
+
+void TstOpcUaSecureLoopback::wrongPasswordFailsWithMessage()
+{
+    QVERIFY(trustServerCertificate(serverCertDer()));
+
+    OpcUaSecurityConfig cfg = securityConfig();
+    cfg.auth = OpcUaAuthMode::Username;
+    OpcUaAdapter adapter;
+    adapter.setSecurityConfig(cfg);
+
+    AuthInfo auth;
+    auth.user = kTestUser;
+    auth.password = "definitely-wrong-password";
+    QVERIFY(!adapter.connect(deviceInfo(), auth));
+    QVERIFY(!adapter.isConnected());
+
+    // 明确认证失败文案（服务端 ActivateSession 返回 BadUserAccessDenied）。
+    const QString message = QString::fromStdString(adapter.lastError());
+    QVERIFY2(message.contains(QStringLiteral("BadUserAccessDenied")), qPrintable(message));
+
+    // 认证失败不是证书问题：不应产生待确认证书。
+    PendingServerCert pending;
+    QVERIFY(!adapter.takePendingServerCertificate(pending));
+}
+
+void TstOpcUaSecureLoopback::certificateAuthSucceeds()
+{
+    // X.509 用户令牌：服务端 sessionPKI 已信任客户端证书（见 SecureTestServer）。
+    QVERIFY(trustServerCertificate(serverCertDer()));
+
+    OpcUaSecurityConfig cfg = securityConfig();
+    cfg.auth = OpcUaAuthMode::Certificate;
+    OpcUaAdapter adapter;
+    adapter.setSecurityConfig(cfg);
+
+    AuthInfo auth; // 证书认证不使用用户名/密码
+    QVERIFY2(adapter.connect(deviceInfo(), auth), adapter.lastError().c_str());
+    QVERIFY(adapter.isConnected());
+    adapter.disconnect();
+}
+
+void TstOpcUaSecureLoopback::futureNotBeforeServerCertRejectedEvenIfTrusted()
+{
+    // 服务端证书尚未生效（notBefore 在未来）：即使已显式信任也必须拒绝。
+    const QByteArray futureDer =
+        derFromPemFirstCertificate(readAllBytes(m_futureServerCertPath));
+    QVERIFY(!futureDer.isEmpty());
+    QVERIFY(trustServerCertificate(futureDer));
+
+    SecureTestServer futureServer;
+    QString err;
+    QVERIFY2(futureServer.start(readAllBytes(m_futureServerCertPath),
+                                readAllBytes(m_futureServerKeyPath), clientCertDer(),
+                                kFutureCertServerPort, err),
+             qPrintable(err));
+
+    OpcUaAdapter adapter;
+    adapter.setSecurityConfig(securityConfig());
+    AuthInfo auth;
+    QVERIFY(!adapter.connect(deviceInfo(kFutureCertServerPort), auth));
+    QVERIFY(!adapter.isConnected());
+    const QString message = QString::fromStdString(adapter.lastError());
+    QVERIFY2(message.contains(QStringLiteral("BadCertificateTimeInvalid")), qPrintable(message));
+
+    // 时间无效的证书不进入待确认（pending 只记录“未知但时间有效”的证书）。
+    PendingServerCert pending;
+    QVERIFY(!adapter.takePendingServerCertificate(pending));
+    futureServer.stop();
+}
+
 void TstOpcUaSecureLoopback::certKeyMismatchRejectedBeforeConnect()
 {
-    // 证书与私钥不匹配：连接必须被拒绝并给出明确错误，绝不能进入已连接状态。
-    //
-    // 偏差登记（见 task-5-report）：open62541 1.5.5 没有 pre-connect 的证书/私钥
-    // 配对校验（UA_CertificateUtils_checkKeyPair 仅用于 GDS 路径），不匹配只能在
-    // SecureChannel 握手时被对端拒绝。因此本用例先信任服务端证书，确保失败确实来自
-    // 客户端证书/私钥不匹配（而不是服务端证书未信任），再断言连接失败且错误非空。
-    {
-        OpcUaTrustStore store(m_trustDir);
-        QString err;
-        const QByteArray der = serverCertDer();
-        QVERIFY2(store.add(der, pemFromDer(der), err), qPrintable(err));
-    }
-
+    // 证书与私钥不匹配：configureSecureClient 在创建 UA_Client 之前就用公开 API
+    // UA_CertificateUtils_checkKeyPair 拒绝，给出明确错误，绝不进入已连接状态。
     OpcUaSecurityConfig cfg = securityConfig();
     cfg.clientKeyPath = m_otherKeyPath.toStdString();
 
@@ -461,7 +590,8 @@ void TstOpcUaSecureLoopback::certKeyMismatchRejectedBeforeConnect()
     AuthInfo auth;
     QVERIFY(!adapter.connect(deviceInfo(), auth));
     QVERIFY(!adapter.isConnected());
-    QVERIFY(!QString::fromStdString(adapter.lastError()).isEmpty());
+    const QString message = QString::fromStdString(adapter.lastError());
+    QVERIFY2(message.contains(QStringLiteral("客户端证书与私钥不匹配")), qPrintable(message));
 }
 
 QTEST_MAIN(TstOpcUaSecureLoopback)

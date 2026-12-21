@@ -86,7 +86,9 @@ void OpcUaClientBackend::bindDevices(const std::vector<DeviceInfo>& /*devices*/)
 
 void OpcUaClientBackend::bindCredentials(const AuthInfo& /*auth*/)
 {
-    // 首期仅支持匿名认证，bindCredentials 保留为接口兼容。
+    // 支持匿名 / 用户名密码 / 证书三种认证；会话凭据的单一来源是
+    // connectToServer 的 username/password 参数（仅在用户名认证时进入 AuthInfo）。
+    // 本接口保留为 ToolBackend 契约兼容，不消费凭据。
 }
 
 // ============================================================
