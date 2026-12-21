@@ -6,7 +6,7 @@
  * Date: 2026-12-21
  * Author: turnarond
  *
- * Description: 本地文件搜索的通配符匹配纯逻辑（v2.17 文件搜索与部署预检）—
+ * Description: 本地文件搜索的通配符匹配纯逻辑（文件搜索与部署预检）—
  *              无 Widgets / 网络依赖，可独立单测（tests/file_search）。
  */
 

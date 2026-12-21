@@ -6,7 +6,8 @@
 // ② 按远端父目录分组（同一目录只列一次的数据前提）；
 // ③ 单目录四态分类（新增 / 覆盖 / 相同 / 仅远端）复用 compareDirectories 元数据口径；
 // ④ 多目录结果合并（计数累加、条目按输入序拼接）；
-// ⑤ runner：同一轮每唯一目录只列举一次、取消即停且不发 finished、列举失败转错误串上报。
+// ⑤ runner：同一轮每唯一目录只列举一次、取消即停且不发 finished、列举失败转错误串
+//    上报且不丢已成功目录的分类结果（部分结果随 finished 一并返回）。
 //
 // 夹具溯源：远端列举经 RemoteLister 注入缝脱盘；本地大小经 localSizeOf 注入缝
 // （文件名末段编码字节数），全程无网络、无真实文件系统依赖。
@@ -52,6 +53,7 @@ private slots:
     void runnerListsEachDirectoryOnce();
     void runnerCancelStopsListing();
     void runnerReportsErrors();
+    void runnerKeepsPartialResultsOnError();
 };
 
 void TestDeployPreview::buildPlannedEntriesFlat()
@@ -234,6 +236,45 @@ void TestDeployPreview::runnerReportsErrors()
     QCOMPARE(errors.size(), 1);
     QVERIFY(errors.first().contains(QStringLiteral("/opt/app")));
     QVERIFY(errors.first().contains(QStringLiteral("不可访问")));
+}
+
+// 一个目录列举成功、另一个失败：finished 必须同时带回成功目录的分类结果与 1 条错误。
+// 回归点：旧实现由调用方弹「预检失败」并丢弃整份结果，用户永远看不到已比对的部分。
+void TestDeployPreview::runnerKeepsPartialResultsOnError()
+{
+    DeployPreviewRunner runner;
+    runner.setRemoteLister([](const QString& dir) {
+        DeployPreviewRunner::ListOutcome out;
+        if (dir == QStringLiteral("/opt/app/missing")) {
+            out.ok = false;
+            out.error = QStringLiteral("550 目录不存在");
+            return out;
+        }
+        out.ok = true;
+        out.entries = {entry("a.bin", 1)};
+        return out;
+    });
+
+    DeployPreview preview;
+    QStringList errors;
+    bool gotFinished = false;
+    QEventLoop loop;
+    connect(&runner, &DeployPreviewRunner::finished, &loop,
+            [&](const DeployPreview& p, const QStringList& e) {
+                preview = p; errors = e; gotFinished = true; loop.quit();
+            });
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    runner.start({{QStringLiteral("/opt/app/a.bin"), 1},
+                  {QStringLiteral("/opt/app/missing/b.bin"), 2}});
+    loop.exec();
+    runner.waitForFinished();
+
+    QVERIFY(gotFinished);
+    QCOMPARE(errors.size(), 1);                        // 失败目录只记错误
+    QVERIFY(errors.first().contains(QStringLiteral("/opt/app/missing")));
+    QCOMPARE(preview.summary.same, 1);                 // 成功目录仍被分类
+    QCOMPARE(preview.items.size(), 1);
+    QCOMPARE(preview.items.first().remotePath, QStringLiteral("/opt/app/a.bin"));
 }
 
 QTEST_GUILESS_MAIN(TestDeployPreview)

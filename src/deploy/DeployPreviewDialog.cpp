@@ -38,6 +38,8 @@ QString statusText(DeployPreviewStatus status)
 DeployPreviewDialog::DeployPreviewDialog(const DeployPreview& preview,
                                          const QString& deviceLabel,
                                          int uncheckedDevices,
+                                         const QStringList& warnings,
+                                         bool clearBefore,
                                          QWidget* parent)
     : QDialog(parent), m_preview(preview)
 {
@@ -56,7 +58,13 @@ DeployPreviewDialog::DeployPreviewDialog(const DeployPreview& preview,
     QString note;
     if (uncheckedDevices > 0)
         note = QStringLiteral("仅预检右栏设备，其余 %1 台选中设备未预检。").arg(uncheckedDevices);
-    note += QStringLiteral("「相同」文件仍会按原清单上传；「仅远端」只作提示，不会被删除。");
+    if (clearBefore) {
+        // 已勾选「部署前清空远程」：DeployJob 会先清空目标目录，两类文件都不保。
+        note += QStringLiteral("已勾选部署前清空远程：远端独有的文件与「相同」文件"
+                               "都会被删除后重传。");
+    } else {
+        note += QStringLiteral("「相同」文件仍会按原清单上传；「仅远端」只作提示，不会被删除。");
+    }
 
     m_diffOnlyCheck = new QCheckBox(QStringLiteral("仅显示差异"), this);
     m_diffOnlyCheck->setChecked(true);
@@ -79,6 +87,18 @@ DeployPreviewDialog::DeployPreviewDialog(const DeployPreview& preview,
     layout->addWidget(summary);
     if (!note.isEmpty())
         layout->addWidget(new QLabel(note, this));
+    if (!warnings.isEmpty()) {
+        // 无法比对的目录：成功目录的清单仍在下方，只有这些目录没有分类结果。
+        auto* warningLabel = new QLabel(
+            QStringLiteral("%1 个目录无法比对（可能是远端尚不存在的新目录）：\n%2")
+                .arg(warnings.size())
+                .arg(warnings.join(QLatin1Char('\n'))),
+            this);
+        warningLabel->setObjectName(QStringLiteral("deployPreviewWarnings"));
+        warningLabel->setWordWrap(true);
+        warningLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(warningLabel);
+    }
     layout->addWidget(m_diffOnlyCheck);
     layout->addWidget(m_tree, 1);
     layout->addWidget(buttons);

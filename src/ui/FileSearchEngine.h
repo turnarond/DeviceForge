@@ -6,7 +6,7 @@
  * Date: 2026-12-21
  * Author: turnarond
  *
- * Description: 本地目录树后台搜索引擎（v2.17 文件搜索与部署预检）—
+ * Description: 本地目录树后台搜索引擎（文件搜索与部署预检）—
  *              QtConcurrent 工作线程扫描，代际令牌 + 原子取消 + 结果上限，
  *              结果经值拷贝信号回投 GUI 线程。
  */

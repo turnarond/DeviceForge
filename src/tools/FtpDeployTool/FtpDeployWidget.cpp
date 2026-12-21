@@ -993,17 +993,21 @@ void FtpDeployWidget::onDeployClicked()
         appendLog(QStringLiteral("目录展开：%1 个目录/文件条目已展开为 %2 个文件条目（远端结构镜像）")
                       .arg(selections.size()).arg(entryRemotePaths.size()));
 
-    // 部署前预检（v2.20）：同一份装配产物用于比对与真正部署，不重新展开。
+    // 「部署前清空远程」必须先读：预检确认框要据此说明真实后果。DeployJob 在预检
+    // 之后才执行清目录，若预检不知道该选项，会把「仅远端」说成只提示不删除，而
+    // 用户点「开始部署」后这些文件实际会被删掉。
+    const bool clearBefore = m_clearCheck->isChecked();
+
+    // 部署前预检：同一份装配产物用于比对与真正部署，不重新展开。
     if (m_previewCheck && m_previewCheck->isChecked()) {
         const QString deviceLabel = (m_rightPanel && m_rightPanel->source())
             ? m_rightPanel->source()->displayName() : QString();
         const int uncheckedDevices = static_cast<int>(devices.size()) - 1;
         if (!runDeployPreviewGate(remotePath, files, entryRemotePaths,
-                                  deviceLabel, uncheckedDevices))
+                                  deviceLabel, uncheckedDevices, clearBefore))
             return;   // 用户取消
     }
 
-    const bool clearBefore = m_clearCheck->isChecked();
     const bool rebootAfter = m_rebootCheck->isChecked();
     const std::string protocol = currentProtocol();
     const bool useFtps = m_ftpsCheck->isChecked();
@@ -1102,7 +1106,8 @@ bool FtpDeployWidget::runDeployPreviewGate(const QString& remotePath,
                                            const std::vector<std::string>& files,
                                            const std::vector<std::string>& entryRemotePaths,
                                            const QString& deviceLabel,
-                                           int uncheckedDevices)
+                                           int uncheckedDevices,
+                                           bool clearBefore)
 {
     if (!m_remoteSource || !m_remoteSource->isConnected()) {
         appendLog(QStringLiteral("预检：右侧远程面板未连接，无法比对"));
@@ -1173,19 +1178,10 @@ bool FtpDeployWidget::runDeployPreviewGate(const QString& remotePath,
     disconnect(&progress, &QProgressDialog::canceled, &loop, nullptr);
     progress.close();
 
-    if (!errors.isEmpty()) {
-        const auto answer = QMessageBox::warning(
-            this, QStringLiteral("预检失败"),
-            QStringLiteral("以下目录无法比对：\n%1\n\n是否跳过预检继续部署？")
-                .arg(errors.join(QLatin1Char('\n'))),
-            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-        if (answer != QMessageBox::Yes)
-            return false;
-        appendLog(QStringLiteral("用户选择跳过预检继续部署：%1").arg(errors.join(QStringLiteral("; "))));
-        return true;
-    }
-
-    DeployPreviewDialog dialog(preview, deviceLabel, uncheckedDevices, this);
+    // 部分目录列举失败（典型：首次部署到远端尚不存在的新目录）不另弹「跳过预检」：
+    // 那会训练用户点穿安全弹窗，且已得到的部分结果被丢弃。改为把失败目录作为警告
+    // 行带进确认框，成功目录的清单照常展示，默认按钮仍是「取消」。
+    DeployPreviewDialog dialog(preview, deviceLabel, uncheckedDevices, errors, clearBefore, this);
     return dialog.exec() == QDialog::Accepted;
 }
 

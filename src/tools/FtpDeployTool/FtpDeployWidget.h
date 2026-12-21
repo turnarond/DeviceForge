@@ -134,7 +134,8 @@ private:
                               const std::vector<std::string>& files,
                               const std::vector<std::string>& entryRemotePaths,
                               const QString& deviceLabel,
-                              int uncheckedDevices);
+                              int uncheckedDevices,
+                              bool clearBefore);
     void connectBackendSignals();
     // 既有部署路径收口（v2.8 Task 5）：绑定凭证/设备 + 进度行初始化 + 日志 +
     // startUpload。onDeployClicked 与 onRetryFailedClicked 共用，logPrefix

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2024-2026 turnarond.
+ * All rights reserved.
+ *
+ * File: FileSearchDialog.h
+ * Date: 2026-12-21
+ * Author: turnarond
+ *
+ * Description: 文件搜索对话框声明 — 模式/选项/结果表/进度与停止，
+ *              关闭即取消在途搜索（引擎析构时等待线程退出）。
+ */
+
 #pragma once
 #include <QDialog>
 

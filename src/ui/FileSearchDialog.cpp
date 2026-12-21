@@ -1,6 +1,21 @@
+/*
+ * Copyright (c) 2024-2026 turnarond.
+ * All rights reserved.
+ *
+ * File: FileSearchDialog.cpp
+ * Date: 2026-12-21
+ * Author: turnarond
+ *
+ * Description: 文件搜索对话框实现 — 结果表装配、代际令牌保护的结果回填、
+ *              双击定位与右键「复制路径」。
+ */
+
 #include "ui/FileSearchDialog.h"
 
+#include <QAction>
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QDir>
 #include <QFileInfo>
@@ -8,6 +23,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QTableWidget>
@@ -49,6 +65,7 @@ FileSearchDialog::FileSearchDialog(const QString& rootPath, QWidget* parent)
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSortingEnabled(false);
+    m_table->setContextMenuPolicy(Qt::CustomContextMenu);
 
     auto* closeBtn = new QPushButton(QStringLiteral("关闭"), this);
     auto* buttonRow = new QHBoxLayout();
@@ -71,6 +88,20 @@ FileSearchDialog::FileSearchDialog(const QString& rootPath, QWidget* parent)
     });
     connect(m_table, &QTableWidget::cellDoubleClicked, this,
             [this](int, int) { locateCurrentRow(); });
+    // 右键结果行「复制路径」：只对有效行弹菜单，复制表格里显示的路径文本。
+    connect(m_table, &QTableWidget::customContextMenuRequested, this,
+            [this](const QPoint& pos) {
+                const int row = m_table->indexAt(pos).row();
+                if (row < 0)
+                    return;
+                const QTableWidgetItem* item = m_table->item(row, 0);
+                if (!item)
+                    return;
+                QMenu menu(this);
+                QAction* copyAction = menu.addAction(QStringLiteral("复制路径"));
+                if (menu.exec(m_table->viewport()->mapToGlobal(pos)) == copyAction)
+                    QApplication::clipboard()->setText(item->text());
+            });
 }
 
 FileSearchDialog::~FileSearchDialog() = default;   // 引擎随父对象析构：cancel + wait
