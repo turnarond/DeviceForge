@@ -33,6 +33,9 @@ private:
     void locateCurrentRow();
 
     QString m_root;
+    // 代际令牌：finished 由工作线程发出，cancel 后已排队的信号无法撤回，
+    // 每次停止/重新搜索递增，旧信号在槽内校验后丢弃。
+    quint64 m_searchGeneration = 0;
     FileSearchEngine* m_engine = nullptr;
     QLineEdit* m_patternEdit = nullptr;
     QCheckBox* m_recursiveCheck = nullptr;

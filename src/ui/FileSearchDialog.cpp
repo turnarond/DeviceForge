@@ -69,7 +69,6 @@ FileSearchDialog::FileSearchDialog(const QString& rootPath, QWidget* parent)
     connect(m_engine, &FileSearchEngine::progressed, this, [this](int scanned, int found) {
         m_status->setText(QStringLiteral("已扫描 %1 项，命中 %2 项…").arg(scanned).arg(found));
     });
-    connect(m_engine, &FileSearchEngine::finished, this, &FileSearchDialog::applyResults);
     connect(m_table, &QTableWidget::cellDoubleClicked, this,
             [this](int, int) { locateCurrentRow(); });
 }
@@ -96,6 +95,16 @@ void FileSearchDialog::startSearch()
     options.pattern = m_patternEdit->text();
     options.recursive = m_recursiveCheck->isChecked();
     options.includeDirs = m_includeDirsCheck->isChecked();
+    // 代际令牌：finished 由工作线程发出，cancel 之后已排队的信号撤不回；
+    // 本轮捕获的 generation 在槽内与成员比对，过期即丢弃（不覆盖新一轮的进度态）。
+    const quint64 generation = ++m_searchGeneration;
+    connect(m_engine, &FileSearchEngine::finished, this,
+            [this, generation](const QList<FileSearchEngine::Item>& items, bool truncated,
+                               const QStringList& errors) {
+                if (generation != m_searchGeneration)
+                    return;   // 过期：已停止或已开始新一轮搜索
+                applyResults(items, truncated, errors);
+            });
     m_engine->start(options);
 }
 
@@ -103,6 +112,8 @@ void FileSearchDialog::stopSearch()
 {
     if (!m_engine)
         return;
+    ++m_searchGeneration;   // 作废已排队但未投递的 finished（断开连接撤不回排队事件）
+    disconnect(m_engine, &FileSearchEngine::finished, this, nullptr);
     m_engine->cancel();
     m_engine->waitForFinished();
     m_searchBtn->setEnabled(true);
