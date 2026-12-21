@@ -491,7 +491,10 @@ void OpcUaAdapter::setSecurityConfig(const OpcUaSecurityConfig& cfg)
     m_privateKeyCtx.passphrase = cfg.keyPassphrase;
     // 信任目录与 ConfigStore 的 AppDataLocation 同源（设计 §6.4）；
     // UI 写信任库时使用同一函数，避免两处路径漂移。
-    m_tofuState.tofu.trustDir = opcUaTrustDirectory().toStdString();
+    // 测试可经 cfg.trustDir 注入临时目录（设计 §6.6「测试用临时信任目录」）。
+    m_tofuState.tofu.trustDir = cfg.trustDir.empty()
+        ? opcUaTrustDirectory().toStdString()
+        : cfg.trustDir;
 }
 
 bool OpcUaAdapter::takePendingServerCertificate(PendingServerCert& out)

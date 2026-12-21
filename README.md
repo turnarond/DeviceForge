@@ -67,7 +67,7 @@ DeviceForge 是基于 Qt 6 + C++17 的**工业级系统部署调试工具**，�
 | WebSocket 通信 | ✅ Tool 架构 | WebSocket | Server/Client，控制台+消息事件流双栏（v2.12），默认 localhost + 可选 Token 认证，WSS 服务端自签名证书（测试用） |
 | Modbus 集群测试 | ✅ Tool 架构 | Modbus TCP | 批量读写寄存器（0x01-0x04 正确映射、0x06/0x05 写入对话框、异常码中文展示），自动刷新 |
 | 网络调试中继 | ✅ Tool 架构 | TCP/UDP/组播 透明代理 | 双向流量中继，Hex+ASCII 实时视图，数据导出，流量录制(.nrec)与按原始时序回放 |
-| OPC UA 客户端 | ✅ Tool 架构 | OPC UA (open62541) | 连接(None+匿名)，批量读/写节点，DataChange 订阅，地址空间浏览 |
+| OPC UA 客户端 | ✅ Tool 架构 | OPC UA (open62541 + mbedTLS) | None / Basic256Sha256（Sign & Encrypt），匿名/用户名/证书认证，服务器证书 TOFU 指纹确认，批量读/写节点，DataChange 订阅，地址空间浏览 |
 | 设备任务中心 | ✅ 任务中心页（非 Tool 框架） | 复用 FTP/SFTP/Telnet/SSH 适配器 | 任务模板版本化持久化（拒绝凭据入库）、部署→命令→重启→恢复编排执行、执行记录三级持久化与历史筛选、失败阶段恢复、任务运行 CSV/HTML 报告导出 |
 
 ---
@@ -217,6 +217,6 @@ DeviceForge/
 ## 注意事项
 
 - FTP 凭证密码可通过 DPAPI 加密后持久化（SettingsDialog 开启）；未启用时每次启动手动输入
-- OPC UA 客户端首期为 None 安全策略 + 匿名认证（无加密）；安全策略加密/证书认证为后续版本
+- OPC UA 客户端支持 None 与 Basic256Sha256（Sign & Encrypt）；服务器证书首次连接需按 SHA-256 指纹确认（TOFU，默认拒绝），信任库位于 `%APPDATA%\DeviceForge\opcua\trusted`
 - SFTP 批量部署已支持：协议下拉选 SFTP 即可直接部署/拖拽上传（部署逻辑与 FTP 一致，复用 SSH 通道）
 - VS 手动调试时需确保 `libcurl-x64.dll` 在输出目录（CMake 构建已自动处理）

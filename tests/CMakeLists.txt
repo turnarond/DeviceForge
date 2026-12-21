@@ -141,6 +141,25 @@ if(_qt_bin_dir)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
 endif()
 
+# --- OPC UA 安全环回集成测试（进程内 Basic256Sha256 服务端 + 测试证书工厂）---
+# 证书只生成到 QTemporaryDir；OpcUaAdapter.cpp 编入本目标以复用真实的安全装配路径。
+add_executable(tst_opcua_secure_loopback
+    opcua_security/tst_opcua_secure_loopback.cpp
+    opcua_security/TestCertFactory.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/OpcUaAdapter.cpp
+)
+target_include_directories(tst_opcua_secure_loopback PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+target_link_libraries(tst_opcua_secure_loopback PRIVATE
+    Qt6::Core Qt6::Network Qt6::Test open62541
+)
+add_test(NAME tst_opcua_secure_loopback COMMAND tst_opcua_secure_loopback)
+if(_qt_bin_dir)
+    set_tests_properties(tst_opcua_secure_loopback PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
+
 # --- NetRelayTool 组播/转发地址校验单元测试（纯逻辑，仅依赖 NetRelayTypes.h 头）---
 add_executable(tst_relay_addr
     NetRelayTool/tst_relay_addr.cpp

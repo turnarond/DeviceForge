@@ -12,6 +12,9 @@ struct OpcUaSecurityConfig {
     std::string clientCertPath;
     std::string clientKeyPath;
     std::string keyPassphrase;
+    // 可选：覆盖服务器证书信任目录（空 = 默认 AppDataLocation/opcua/trusted）。
+    // UI 不设置；测试用 QTemporaryDir 注入，保证不触碰真实用户信任库（设计 §6.6）。
+    std::string trustDir;
     void clearPassphrase();
 };
 
