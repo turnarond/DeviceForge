@@ -1117,11 +1117,21 @@ bool FtpDeployWidget::runDeployPreviewGate(const QString& remotePath,
         files, entryRemotePaths, remotePath,
         [](const QString& path) { return static_cast<qint64>(QFileInfo(path).size()); });
 
+    // 工作线程只持有本地拷贝：loop.exec() 嵌套事件循环期间右栏可能 detach/换源，
+    // m_remoteSource 会被 reset（同 onRefreshRemote 的 shared_ptr 拷贝约定，worker
+    // 持有期间源不被析构）；QPointer 守卫 widget 已销毁的情形。错误与条目在同一个
+    // ListOutcome 里返回（list 与 lastError 仍是两次加锁，接口无原子组合原语）。
+    const auto source = m_remoteSource;
+    const QPointer<FtpDeployWidget> self(this);
     DeployPreviewRunner runner;
-    runner.setRemoteLister([this](const QString& dir) {
+    runner.setRemoteLister([source, self](const QString& dir) {
         DeployPreviewRunner::ListOutcome outcome;
-        outcome.entries = m_remoteSource->list(dir);
-        outcome.error = m_remoteSource->lastError();
+        if (!self) {
+            outcome.error = QStringLiteral("部署页已关闭，预检中止");
+            return outcome;
+        }
+        outcome.entries = source->list(dir);
+        outcome.error = source->lastError();
         outcome.ok = outcome.error.isEmpty();
         return outcome;
     });
@@ -1155,9 +1165,13 @@ bool FtpDeployWidget::runDeployPreviewGate(const QString& remotePath,
     runner.start(planned);
     loop.exec();
     runner.waitForFinished();
-    progress.close();
+    // QProgressDialog::closeEvent 会 emit canceled()（Qt 实现），若在判定前 close，
+    // 正常完成也会被当成用户取消（cancelled=true → 永远 return false）。故先判取消
+    // 并早退（此时对话框已由 cancel() 隐藏），成功路径先断开 canceled 连接再 close。
     if (cancelled)
         return false;
+    disconnect(&progress, &QProgressDialog::canceled, &loop, nullptr);
+    progress.close();
 
     if (!errors.isEmpty()) {
         const auto answer = QMessageBox::warning(
