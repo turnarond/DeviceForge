@@ -258,6 +258,11 @@ set(SOURCES
     src/adapter/FtpListParser.cpp
     src/ui/RemoteFileModel.cpp
     src/tools/FtpDeployTool/MultiProgressWidget.cpp
+
+    # 部署共享逻辑（预检纯逻辑 + 远端枚举 runner）
+    src/deploy/DeployPreview.cpp
+    src/deploy/DeployPreviewRunner.cpp
+
     src/tools/TelnetTool/TelnetBackend.cpp
     src/tools/TelnetTool/TelnetWidget.cpp
     src/tools/WebSocketTool/WebSocketBackend.cpp

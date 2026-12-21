@@ -1120,3 +1120,20 @@ if(_qt_bin_dir)
     set_tests_properties(tst_file_search PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
 endif()
+
+# --- 部署前预检（DeployPreview 纯逻辑 + DeployPreviewRunner 远端枚举）---
+# 编入产品源码 DeployPreview.cpp（分类/合并/装配）+ DeployPreviewRunner.cpp
+# （QtConcurrent 远端列举，故链 Qt6::Concurrent）+ DirCompare.cpp（元数据口径复用）。
+add_executable(tst_deploy_preview
+    deploy/tst_deploy_preview.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreview.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreviewRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/DirCompare.cpp
+)
+target_include_directories(tst_deploy_preview PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_deploy_preview PRIVATE Qt6::Core Qt6::Concurrent Qt6::Test)
+add_test(NAME tst_deploy_preview COMMAND tst_deploy_preview)
+if(_qt_bin_dir)
+    set_tests_properties(tst_deploy_preview PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
