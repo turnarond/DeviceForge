@@ -232,6 +232,9 @@ set(SOURCES
     src/ui/NavBar.cpp
     src/ui/DeviceBusWidget.cpp
     src/ui/FileBrowserPanel.cpp
+    src/ui/FileSearch.cpp
+    src/ui/FileSearchEngine.cpp
+    src/ui/FileSearchDialog.cpp
     src/ui/LocalFileSource.cpp
     src/ui/RemoteFileSource.cpp
     src/ui/DirCompare.cpp
@@ -255,6 +258,12 @@ set(SOURCES
     src/adapter/FtpListParser.cpp
     src/ui/RemoteFileModel.cpp
     src/tools/FtpDeployTool/MultiProgressWidget.cpp
+
+    # 部署共享逻辑（预检纯逻辑 + 远端枚举 runner）
+    src/deploy/DeployPreview.cpp
+    src/deploy/DeployPreviewRunner.cpp
+    src/deploy/DeployPreviewDialog.cpp
+
     src/tools/TelnetTool/TelnetBackend.cpp
     src/tools/TelnetTool/TelnetWidget.cpp
     src/tools/WebSocketTool/WebSocketBackend.cpp

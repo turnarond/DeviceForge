@@ -29,6 +29,10 @@ public:
     virtual QString sourceId() const = 0;      // "local" / "ftp" / "ssh"（注册表键；SFTP 走 SshAdapter）
     virtual QString displayName() const = 0;   // "本地" / "192.168.1.100 (FTP)"
 
+    // 身份补充：是否本地文件系统源。文件搜索等仅本地能力据此判定；
+    // 远程源沿用默认 false（不改变任何既有实现的行为）。
+    virtual bool isLocal() const { return false; }
+
     // --- 文件操作 ---
     virtual std::vector<FtpFileInfo> list(const QString& path) = 0;
     virtual bool mkdir(const QString& path) = 0;

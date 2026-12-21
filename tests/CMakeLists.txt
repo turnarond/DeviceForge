@@ -417,6 +417,9 @@ endif()
 add_executable(tst_panel_async
     panel_async/tst_panel_async.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileBrowserPanel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearch.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchDialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/LocalFileSource.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/DirCompare.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileEncoding.cpp
@@ -955,11 +958,17 @@ add_executable(tst_deploy_toolbar_layout
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeploymentRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployJob.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployReport.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreview.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreviewRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreviewDialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/RemoteFileModel.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/MultiProgressWidget.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp
     ${CMAKE_SOURCE_DIR}/src/framework/ToolWidget.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/FileBrowserPanel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearch.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchDialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/LocalFileSource.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/RemoteFileSource.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/DirCompare.cpp
@@ -1099,5 +1108,35 @@ target_link_libraries(tst_modbus_loopback PRIVATE
 add_test(NAME tst_modbus_loopback COMMAND tst_modbus_loopback)
 if(_qt_bin_dir)
     set_tests_properties(tst_modbus_loopback PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
+# --- 本地文件搜索（FileSearch 纯函数 + FileSearchEngine 后台扫描）---
+add_executable(tst_file_search
+    file_search/tst_file_search.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearch.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/FileSearchEngine.cpp
+)
+target_include_directories(tst_file_search PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_file_search PRIVATE Qt6::Core Qt6::Concurrent Qt6::Test)
+add_test(NAME tst_file_search COMMAND tst_file_search)
+if(_qt_bin_dir)
+    set_tests_properties(tst_file_search PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
+
+# --- 部署前预检（DeployPreview 纯逻辑 + DeployPreviewRunner 远端枚举）---
+# 编入产品源码 DeployPreview.cpp（分类/合并/装配）+ DeployPreviewRunner.cpp
+# （QtConcurrent 远端列举，故链 Qt6::Concurrent）+ DirCompare.cpp（元数据口径复用）。
+add_executable(tst_deploy_preview
+    deploy/tst_deploy_preview.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreview.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreviewRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/DirCompare.cpp
+)
+target_include_directories(tst_deploy_preview PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_deploy_preview PRIVATE Qt6::Core Qt6::Concurrent Qt6::Test)
+add_test(NAME tst_deploy_preview COMMAND tst_deploy_preview)
+if(_qt_bin_dir)
+    set_tests_properties(tst_deploy_preview PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
 endif()

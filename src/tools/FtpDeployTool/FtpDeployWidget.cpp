@@ -31,6 +31,9 @@
 #include "config/ConfigStore.h"
 #include "command/RebootPreferences.h"
 #include "deploy/DeployEntryBuilder.h"
+#include "deploy/DeployPreview.h"
+#include "deploy/DeployPreviewDialog.h"
+#include "deploy/DeployPreviewRunner.h"
 #include "device/DeviceRegistry.h"
 #include "task/TaskTemplateEditorDialog.h"
 #include "tools/FtpDeployTool/DeployTemplateMap.h"
@@ -53,6 +56,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#include <QEventLoop>
+#include <QMessageBox>
+#include <QProgressDialog>
 #include <QtConcurrent>
 #include <algorithm>
 
@@ -233,6 +239,20 @@ void FtpDeployWidget::setupCompareBar(QVBoxLayout* mainLayout)
 
     row->addWidget(m_dirCompareBtn);
     row->addWidget(m_diffOnlyCheck);
+
+    m_previewCheck = new QCheckBox(QStringLiteral("部署前预检"), this);
+    m_previewCheck->setObjectName(QStringLiteral("mbDeployPreview"));
+    m_previewCheck->setToolTip(QStringLiteral("部署前比对右栏设备目录，确认后再上传"));
+    m_previewCheck->setChecked(ConfigStore::instance()
+        .load(QStringLiteral("ftp.deploy.prefs"), QStringLiteral("preview"))
+        .value(QStringLiteral("enabled"), true).toBool());   // 默认开启
+    connect(m_previewCheck, &QCheckBox::toggled, this, [](bool on) {
+        QVariantMap value;
+        value.insert(QStringLiteral("enabled"), on);
+        ConfigStore::instance().save(QStringLiteral("ftp.deploy.prefs"),
+                                     QStringLiteral("preview"), value);
+    });
+    row->addWidget(m_previewCheck);
     row->addStretch();
     // 收进「⚙ 部署选项」折叠面板（默认折叠，Ctrl+M 快捷键不受影响）——TC 式上部只留操作行
     if (m_optionsPanel && m_optionsPanel->layout())
@@ -973,7 +993,21 @@ void FtpDeployWidget::onDeployClicked()
         appendLog(QStringLiteral("目录展开：%1 个目录/文件条目已展开为 %2 个文件条目（远端结构镜像）")
                       .arg(selections.size()).arg(entryRemotePaths.size()));
 
+    // 「部署前清空远程」必须先读：预检确认框要据此说明真实后果。DeployJob 在预检
+    // 之后才执行清目录，若预检不知道该选项，会把「仅远端」说成只提示不删除，而
+    // 用户点「开始部署」后这些文件实际会被删掉。
     const bool clearBefore = m_clearCheck->isChecked();
+
+    // 部署前预检：同一份装配产物用于比对与真正部署，不重新展开。
+    if (m_previewCheck && m_previewCheck->isChecked()) {
+        const QString deviceLabel = (m_rightPanel && m_rightPanel->source())
+            ? m_rightPanel->source()->displayName() : QString();
+        const int uncheckedDevices = static_cast<int>(devices.size()) - 1;
+        if (!runDeployPreviewGate(remotePath, files, entryRemotePaths,
+                                  deviceLabel, uncheckedDevices, clearBefore))
+            return;   // 用户取消
+    }
+
     const bool rebootAfter = m_rebootCheck->isChecked();
     const std::string protocol = currentProtocol();
     const bool useFtps = m_ftpsCheck->isChecked();
@@ -1066,6 +1100,89 @@ void FtpDeployWidget::onSaveAsTemplateClicked()
         appendLog(QStringLiteral("模板未保存：%1").arg(reason.isEmpty()
             ? QStringLiteral("存储拒绝") : reason));
     }
+}
+
+bool FtpDeployWidget::runDeployPreviewGate(const QString& remotePath,
+                                           const std::vector<std::string>& files,
+                                           const std::vector<std::string>& entryRemotePaths,
+                                           const QString& deviceLabel,
+                                           int uncheckedDevices,
+                                           bool clearBefore)
+{
+    if (!m_remoteSource || !m_remoteSource->isConnected()) {
+        appendLog(QStringLiteral("预检：右侧远程面板未连接，无法比对"));
+        return QMessageBox::question(
+                   this, QStringLiteral("预检不可用"),
+                   QStringLiteral("右侧远程面板未连接，无法预检。是否跳过预检继续部署？"),
+                   QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
+               == QMessageBox::Yes;
+    }
+
+    const QList<PlannedEntry> planned = deploypreview::buildPlannedEntries(
+        files, entryRemotePaths, remotePath,
+        [](const QString& path) { return static_cast<qint64>(QFileInfo(path).size()); });
+
+    // 工作线程只持有本地拷贝：loop.exec() 嵌套事件循环期间右栏可能 detach/换源，
+    // m_remoteSource 会被 reset（同 onRefreshRemote 的 shared_ptr 拷贝约定，worker
+    // 持有期间源不被析构）；QPointer 守卫 widget 已销毁的情形。错误与条目在同一个
+    // ListOutcome 里返回（list 与 lastError 仍是两次加锁，接口无原子组合原语）。
+    const auto source = m_remoteSource;
+    const QPointer<FtpDeployWidget> self(this);
+    DeployPreviewRunner runner;
+    runner.setRemoteLister([source, self](const QString& dir) {
+        DeployPreviewRunner::ListOutcome outcome;
+        if (!self) {
+            outcome.error = QStringLiteral("部署页已关闭，预检中止");
+            return outcome;
+        }
+        outcome.entries = source->list(dir);
+        outcome.error = source->lastError();
+        outcome.ok = outcome.error.isEmpty();
+        return outcome;
+    });
+
+    QProgressDialog progress(QStringLiteral("正在比对远端目录…"), QStringLiteral("取消"),
+                             0, 0, this);   // 不确定进度：总数已知但列举耗时未知
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+
+    DeployPreview preview;
+    QStringList errors;
+    bool cancelled = false;
+    QEventLoop loop;
+    connect(&runner, &DeployPreviewRunner::finished, &loop,
+            [&](const DeployPreview& result, const QStringList& errs) {
+                preview = result;
+                errors = errs;
+                loop.quit();
+            });
+    connect(&runner, &DeployPreviewRunner::progressed, &progress,
+            [&progress](int done, int total) {
+                progress.setLabelText(
+                    QStringLiteral("正在比对远端目录…（%1/%2）").arg(done).arg(total));
+            });
+    connect(&progress, &QProgressDialog::canceled, &loop, [&]() {
+        cancelled = true;
+        runner.cancel();
+        loop.quit();
+    });
+
+    runner.start(planned);
+    loop.exec();
+    runner.waitForFinished();
+    // QProgressDialog::closeEvent 会 emit canceled()（Qt 实现），若在判定前 close，
+    // 正常完成也会被当成用户取消（cancelled=true → 永远 return false）。故先判取消
+    // 并早退（此时对话框已由 cancel() 隐藏），成功路径先断开 canceled 连接再 close。
+    if (cancelled)
+        return false;
+    disconnect(&progress, &QProgressDialog::canceled, &loop, nullptr);
+    progress.close();
+
+    // 部分目录列举失败（典型：首次部署到远端尚不存在的新目录）不另弹「跳过预检」：
+    // 那会训练用户点穿安全弹窗，且已得到的部分结果被丢弃。改为把失败目录作为警告
+    // 行带进确认框，成功目录的清单照常展示，默认按钮仍是「取消」。
+    DeployPreviewDialog dialog(preview, deviceLabel, uncheckedDevices, errors, clearBefore, this);
+    return dialog.exec() == QDialog::Accepted;
 }
 
 void FtpDeployWidget::startDeployment(const std::vector<DeviceInfo>& devices,

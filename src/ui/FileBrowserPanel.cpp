@@ -1,5 +1,6 @@
 #include "ui/FileBrowserPanel.h"
 #include "ui/FileEditorDialog.h"
+#include "ui/FileSearchDialog.h"
 #include "ui/IFileSource.h"
 #include "config/ConfigStore.h"
 #include "ui/RemoteFileModel.h"
@@ -199,7 +200,21 @@ void FileBrowserPanel::setupUi()
     m_pathCompleter->setFilterMode(Qt::MatchContains);
     m_pathCompleter->setMaxVisibleItems(12);
     m_pathEdit->setCompleter(m_pathCompleter);
-    layout->addWidget(m_pathEdit);
+    // 路径栏 + 搜索入口同一行（搜索仅本地源可用，见 openSearchDialog）
+    auto* pathRow = new QHBoxLayout();
+    pathRow->setContentsMargins(0, 0, 0, 0);
+    pathRow->addWidget(m_pathEdit, 1);
+    m_searchButton = new QPushButton(QStringLiteral("🔍"), this);
+    m_searchButton->setObjectName(QStringLiteral("fbSearchButton"));
+    m_searchButton->setFixedWidth(28);
+    m_searchButton->setToolTip(tr("在本地目录树中搜索文件 (Alt+F7)"));
+    m_searchButton->setEnabled(false);   // setSource 后按 isLocal 决定
+    connect(m_searchButton, &QPushButton::clicked, this, &FileBrowserPanel::openSearchDialog);
+    pathRow->addWidget(m_searchButton);
+    layout->addLayout(pathRow);
+
+    auto* searchShortcut = new QShortcut(QKeySequence(QStringLiteral("Alt+F7")), this);
+    connect(searchShortcut, &QShortcut::activated, this, &FileBrowserPanel::openSearchDialog);
 
     // 统一表格视图
     m_table = new QTableView(this);
@@ -433,6 +448,8 @@ void FileBrowserPanel::setSource(std::shared_ptr<IFileSource> source)
     m_source = std::move(source);
     m_pathEdit->clear();
     m_currentPath.clear();
+    if (m_searchButton)
+        m_searchButton->setEnabled(m_source && m_source->isLocal());
     if (m_source) {
         setSourceProto(m_source->sourceId());   // 选择器显示与实际源一致（blockSignals，不发射）
         // 本地默认当前目录；远程默认根
@@ -1866,4 +1883,22 @@ void FileBrowserPanel::reopenEditorForCurrentRow()
         }
     }
     QMessageBox::warning(this, tr("刷新失败"), tr("文件已不在当前目录，无法重新拉取"));
+}
+
+// 🔍 / Alt+F7：本地递归搜索；远程源明确提示不支持（不做静默无反应）
+void FileBrowserPanel::openSearchDialog()
+{
+    if (!m_source || !m_source->isLocal()) {
+        m_breadcrumb->setText(tr("文件搜索仅支持本地目录"));
+        return;
+    }
+    FileSearchDialog dlg(m_currentPath, this);
+    connect(&dlg, &FileSearchDialog::locatorRequested, this, [this](const QString& filePath) {
+        const QFileInfo fi(filePath);
+        // 复用“返回父目录后按名称恢复选中”机制：先预约，再导航
+        m_restoreSelectionName = fi.fileName();
+        m_restoreSelectionGeneration = m_loadGeneration + 1;
+        navigateTo(QDir::fromNativeSeparators(fi.absolutePath()));
+    });
+    dlg.exec();
 }

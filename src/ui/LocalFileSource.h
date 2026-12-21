@@ -8,6 +8,7 @@ class LocalFileSource : public IFileSource {
 public:
     QString sourceId() const override { return QStringLiteral("local"); }
     QString displayName() const override { return QStringLiteral("本地"); }
+    bool isLocal() const override { return true; }
     std::vector<FtpFileInfo> list(const QString& path) override;
     bool mkdir(const QString& path) override;
     bool rename(const QString& oldPath, const QString& newPath) override;

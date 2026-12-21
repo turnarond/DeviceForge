@@ -128,6 +128,14 @@ private:
     // （isDir 取面板行快照口径，仅作输入信息——装配腿 deployentry::build 一律按
     // 点击时刻磁盘实况重分类，评审 I-1，注释详见 cpp）
     QList<folderexpand::Selection> collectLocalSelection() const;
+    // 部署前预检：复用本次装配产物（files/entryRemotePaths），只对右栏设备比对。
+    // 返回 false = 用户取消（不部署）；返回 true = 继续（含“跳过预检”）。
+    bool runDeployPreviewGate(const QString& remotePath,
+                              const std::vector<std::string>& files,
+                              const std::vector<std::string>& entryRemotePaths,
+                              const QString& deviceLabel,
+                              int uncheckedDevices,
+                              bool clearBefore);
     void connectBackendSignals();
     // 既有部署路径收口（v2.8 Task 5）：绑定凭证/设备 + 进度行初始化 + 日志 +
     // startUpload。onDeployClicked 与 onRetryFailedClicked 共用，logPrefix
@@ -238,6 +246,7 @@ private:
     // 目录对比态（瞬态，不入库）：工具条控件 + 对齐条目缓存
     QPushButton* m_dirCompareBtn = nullptr;
     QCheckBox*   m_diffOnlyCheck = nullptr;
+    QCheckBox*   m_previewCheck = nullptr;   // 「部署前预检」开关（ConfigStore 持久化）
     QLabel*      m_compareSummary = nullptr;
     QVector<CompareEntry> m_compareEntries;
     bool m_compareActive = false;
