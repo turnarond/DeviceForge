@@ -1,6 +1,6 @@
 # tests — QtTest/CTest 单元测试
 
-54 个测试目标（v2.12 MODBUS 重构 +4 = 43；文件管理增强 +2 = 45；v2.13 模板编解码 +1 = 46；v2.14 部署模板映射 +1 = 47；v2.14 步骤参数校验 +1 = 48；v2.14 双屏窗口放置 +1 = 49；v2.15 波2 文件夹支持 +2 = 51，计数定版 2026-10-20；波2 计划初稿写 50 系未计任务9 新增 `tst_deploy_entry_builder`；v2.15 波3 部署页工具栏两行化 +1 = 52 `tst_deploy_toolbar_layout`；v2.16-B 设备栏分组 +1 = 53 `tst_device_bus_groups`，计数定版 2026-10-21：本波计划预估"净新增 1"与实盘 `ctest -C Release -N` 的 `Total Tests: 53`、`tests/CMakeLists.txt` 的 `add_test` 计数 53 三者吻合，无波2 那次初稿漏计的缺口；2026-12-18 复核实盘 `ctest -N` 为 54，当前以 54 为准），**子目录名 = 被测模块**，目标名 `tst_<模块>`。
+56 个测试目标（v2.12 MODBUS 重构 +4 = 43；文件管理增强 +2 = 45；v2.13 模板编解码 +1 = 46；v2.14 部署模板映射 +1 = 47；v2.14 步骤参数校验 +1 = 48；v2.14 双屏窗口放置 +1 = 49；v2.15 波2 文件夹支持 +2 = 51，计数定版 2026-10-20；波2 计划初稿写 50 系未计任务9 新增 `tst_deploy_entry_builder`；v2.15 波3 部署页工具栏两行化 +1 = 52 `tst_deploy_toolbar_layout`；v2.16-B 设备栏分组 +1 = 53 `tst_device_bus_groups`，计数定版 2026-10-21：本波计划预估"净新增 1"与实盘 `ctest -C Release -N` 的 `Total Tests: 53`、`tests/CMakeLists.txt` 的 `add_test` 计数 53 三者吻合，无波2 那次初稿漏计的缺口；2026-12-18 复核实盘 54；2026-12-21 复核 56（OPC UA 安全 +2：tst_opcua_security / tst_opcua_secure_loopback），当前以 56 为准），**子目录名 = 被测模块**，目标名 `tst_<模块>`。
 
 ## 目录 ↔ 被测模块映射
 
@@ -24,6 +24,8 @@
 | modbus/ | tst_modbus_page | ModbusWidget 双栏 + 两视图模型 | QtTest UI 回归 |
 | modbus/ | tst_modbus_loopback | ModbusBackend↔QModbusTcpServer 本机环回 | 环回集成（GUILESS） |
 | opcua_encode/ | tst_opcua_encode(.c) / tst_opcua_loopback | open62541 编解码 | C 语言直测 |
+| opcua_security/ | tst_opcua_security | OpcUaSecurityConfig / OpcUaTrustStore / OpcUaTofuDecision / OpcUaPrivateKeyContext / OpcUaTrustPrompt 纯逻辑（含 TOFU 叶子证书归一化、PEM 往返、信任文件内容校验） | 纯逻辑（仅头文件） |
+| opcua_security/ | tst_opcua_secure_loopback | OpcUaAdapter 安全链路：Basic256Sha256 环回、TOFU 确认/拒绝、匿名/用户名/证书认证、错误密码、notBefore 时间窗、证书私钥配对（证书运行时生成，端口 48450/48451 挂 RESOURCE_LOCK） | 环回集成 |
 | panel_async/ | tst_panel_async | FileBrowserPanel 异步加载 | 异步竞态回归（代际令牌） |
 | remote_model/ sftp/ telnet/ theme/ | 各自 tst_* | 远程模型/SFTP 计划/Telnet 超时/QSS 像素 | 见各子目录 |
 | WebSocketTool/ | tst_ws_event_types / tst_ws_page_layout / tst_ws_loopback | WsEventTypes.h 纯逻辑 / 双栏页面布局 / 本机 Server↔Client 环回 | 纯逻辑 + QtTest UI 回归 + 环回集成 |

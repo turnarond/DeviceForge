@@ -129,6 +129,41 @@ if(_qt_core_dll)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
 endif()
 
+# --- OPC UA 安全纯逻辑测试（配置校验 / 信任库 / TOFU 判定，仅头文件，不触网）---
+# 注：注册位置刻意在 _qt_bin_dir 计算之后（同 tst_relay_addr 口径），否则
+#     ENVIRONMENT_MODIFICATION 在 configure 期取到空值，ctest 直跑将报 0xc0000135。
+add_executable(tst_opcua_security opcua_security/tst_opcua_security.cpp)
+target_include_directories(tst_opcua_security PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_opcua_security PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME tst_opcua_security COMMAND tst_opcua_security)
+if(_qt_bin_dir)
+    set_tests_properties(tst_opcua_security PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
+
+# --- OPC UA 安全环回集成测试（进程内 Basic256Sha256 服务端 + 测试证书工厂）---
+# 证书只生成到 QTemporaryDir；OpcUaAdapter.cpp 编入本目标以复用真实的安全装配路径。
+add_executable(tst_opcua_secure_loopback
+    opcua_security/tst_opcua_secure_loopback.cpp
+    opcua_security/TestCertFactory.cpp
+    ${CMAKE_SOURCE_DIR}/src/adapter/OpcUaAdapter.cpp
+)
+target_include_directories(tst_opcua_secure_loopback PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+target_link_libraries(tst_opcua_secure_loopback PRIVATE
+    Qt6::Core Qt6::Network Qt6::Test open62541
+)
+add_test(NAME tst_opcua_secure_loopback COMMAND tst_opcua_secure_loopback)
+# 固定端口 48450/48451：声明为独占资源，并行 ctest 时不会有两轮同时占用端口。
+# （与 TIMEOUT 先例同理，置于 _qt_bin_dir 守卫之外，保证无条件生效。）
+set_tests_properties(tst_opcua_secure_loopback PROPERTIES
+    RESOURCE_LOCK opcua_secure_loopback_port)
+if(_qt_bin_dir)
+    set_tests_properties(tst_opcua_secure_loopback PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin_dir}")
+endif()
+
 # --- NetRelayTool 组播/转发地址校验单元测试（纯逻辑，仅依赖 NetRelayTypes.h 头）---
 add_executable(tst_relay_addr
     NetRelayTool/tst_relay_addr.cpp

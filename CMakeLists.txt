@@ -301,7 +301,15 @@ set_target_properties(DeviceForge PROPERTIES
     RELWITHDEBINFO_POSTFIX ""
 )
 
-# --- open62541 (LGPL/MPL, 单文件分发版 v1.5.5) ---
+# --- mbedTLS 3.6.8（Apache-2.0，vendored：仅 include + library） ---
+# open62541 的 Basic256Sha256 加密后端；必须在 open62541 之前接入。
+# 不构建 mbedTLS 的测试/示例/程序（仅库目标 mbedtls/mbedx509/mbedcrypto）。
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+add_subdirectory(src/thirdparty/mbedtls)
+
+# --- open62541 (MPL-2.0, 单文件分发版 v1.5.5) ---
 add_subdirectory(src/thirdparty/open62541)
 
 # ============================================================

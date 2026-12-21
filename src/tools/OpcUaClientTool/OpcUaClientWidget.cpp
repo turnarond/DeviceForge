@@ -18,6 +18,8 @@
 #include "ui/ThemeTokens.h"
 #include "OpcUaClientBackend.h"
 #include "config/ConfigStore.h"
+#include "config/DpapiCrypto.h"
+#include "adapter/OpcUaTrustStore.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGroupBox>
@@ -27,6 +29,11 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QSignalBlocker>
+#include <QStandardItemModel>
+#include <QTimer>
 
 // ============================================================
 // 辅助：OPC UA 类型映射
@@ -116,6 +123,8 @@ OpcUaClientWidget::OpcUaClientWidget(QWidget* parent) : ToolWidget(parent)
         if (m_endpointEdit->findText(url) < 0)
             m_endpointEdit->addItem(url);
     }
+
+    loadSecuritySettings();
 }
 
 // ============================================================
@@ -150,12 +159,12 @@ void OpcUaClientWidget::setupUi()
     auto* row2 = new QHBoxLayout();
     row2->addWidget(new QLabel("安全策略:", this));
     m_securityPolicyCombo = new QComboBox(this);
-    m_securityPolicyCombo->addItem("None");
+    m_securityPolicyCombo->addItems({"None", "Basic256Sha256"});
     row2->addWidget(m_securityPolicyCombo);
     row2->addSpacing(12);
     row2->addWidget(new QLabel("认证:", this));
     m_authCombo = new QComboBox(this);
-    m_authCombo->addItem("匿名");
+    m_authCombo->addItems({"匿名", "用户名密码", "证书"});
     row2->addWidget(m_authCombo);
     row2->addSpacing(12);
     row2->addWidget(new QLabel("状态:", this));
@@ -165,6 +174,48 @@ void OpcUaClientWidget::setupUi()
     row2->addWidget(m_statusLabel);
     row2->addStretch();
     connLayout->addLayout(row2);
+
+    // 行 3：安全模式字段（证书/私钥/私钥口令；None 时整行隐藏）
+    m_securityFieldsWidget = new QWidget(this);
+    auto* secRow = new QHBoxLayout(m_securityFieldsWidget);
+    secRow->setContentsMargins(0, 0, 0, 0);
+    secRow->addWidget(new QLabel("证书文件:", this));
+    m_certPathEdit = new QLineEdit(this);
+    m_certPathEdit->setPlaceholderText("客户端证书（PEM/DER）");
+    secRow->addWidget(m_certPathEdit, 2);
+    m_certBrowseBtn = new QPushButton("浏览…", this);
+    secRow->addWidget(m_certBrowseBtn);
+    secRow->addSpacing(8);
+    secRow->addWidget(new QLabel("私钥文件:", this));
+    m_keyPathEdit = new QLineEdit(this);
+    m_keyPathEdit->setPlaceholderText("私钥（PEM）");
+    secRow->addWidget(m_keyPathEdit, 2);
+    m_keyBrowseBtn = new QPushButton("浏览…", this);
+    secRow->addWidget(m_keyBrowseBtn);
+    secRow->addSpacing(8);
+    secRow->addWidget(new QLabel("私钥口令:", this));
+    m_keyPassphraseEdit = new QLineEdit(this);
+    m_keyPassphraseEdit->setEchoMode(QLineEdit::Password);
+    m_keyPassphraseEdit->setPlaceholderText("可选");
+    m_keyPassphraseEdit->setMaximumWidth(140);
+    secRow->addWidget(m_keyPassphraseEdit);
+    connLayout->addWidget(m_securityFieldsWidget);
+
+    // 行 4：用户名认证字段（认证=用户名密码时整行显示）
+    m_userFieldsWidget = new QWidget(this);
+    auto* userRow = new QHBoxLayout(m_userFieldsWidget);
+    userRow->setContentsMargins(0, 0, 0, 0);
+    userRow->addWidget(new QLabel("用户名:", this));
+    m_usernameEdit = new QLineEdit(this);
+    userRow->addWidget(m_usernameEdit, 1);
+    userRow->addSpacing(8);
+    userRow->addWidget(new QLabel("密码:", this));
+    m_passwordEdit = new QLineEdit(this);
+    m_passwordEdit->setEchoMode(QLineEdit::Password);
+    userRow->addWidget(m_passwordEdit, 1);
+    userRow->addStretch();
+    connLayout->addWidget(m_userFieldsWidget);
+
     mainLayout->addWidget(connGroup);
 
     // ---------- 面板 2 + 3：地址空间（左主舞台）| 操作区（右） ----------
@@ -291,12 +342,19 @@ void OpcUaClientWidget::setupUi()
     connect(m_readBtn,       &QPushButton::clicked,       this, &OpcUaClientWidget::onReadClicked);
     connect(m_writeBtn,      &QPushButton::clicked,       this, &OpcUaClientWidget::onWriteClicked);
     connect(m_subscribeBtn,  &QPushButton::clicked,       this, &OpcUaClientWidget::onSubscribeClicked);
+    connect(m_securityPolicyCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &OpcUaClientWidget::onSecurityPolicyChanged);
+    connect(m_authCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &OpcUaClientWidget::onAuthModeChanged);
+    connect(m_certBrowseBtn, &QPushButton::clicked, this, &OpcUaClientWidget::onBrowseClientCertificate);
+    connect(m_keyBrowseBtn,  &QPushButton::clicked, this, &OpcUaClientWidget::onBrowseClientKey);
 
     // 列3(cellWidget)是×删除按钮
     // × 删除按钮在 setCellWidget 上，cellClicked 信号不可靠——
     // 按钮自己的 clicked 会消费事件，cellClicked 不再触发
     // (row 索引会因前面 removeRow 而错位，故在点击时按几何反查行号)
 
+    updateSecurityFieldVisibility();
     updateConnectionStatus(false);
 }
 
@@ -394,17 +452,188 @@ void OpcUaClientWidget::onToolStop()
 
 void OpcUaClientWidget::onConnectClicked()
 {
-    if (!m_backend) return;
+    if (!m_backend || m_connecting) return;
     if (m_connected) {
         m_backend->disconnectFromServer();
+        return;
+    }
+    attemptConnect();
+}
+
+// 同步连接 + TOFU 确认。connect() 在 GUI 线程执行并可能阻塞约 30s；
+// pending 只在它返回后取（适配器侧另有独立锁，见 OpcUaAdapter.h）。
+void OpcUaClientWidget::attemptConnect()
+{
+    // AwaitingTrust 期间确认框是模态的，但事件循环仍可能派发重入调用：
+    // 状态机保证只在 Idle 时才发起新的连接尝试。
+    if (!m_backend || m_connecting || m_connected
+        || m_trustState == TrustPromptState::AwaitingTrust) {
+        return;
+    }
+
+    const QString endpoint = m_endpointEdit->currentText().trimmed();
+    if (endpoint.isEmpty()) {
+        appendLog("请填写 Endpoint 地址");
+        return;
+    }
+
+    OpcUaSecurityConfig cfg;
+    const bool secure = m_securityPolicyCombo->currentIndex() == 1;
+    cfg.security = secure ? OpcUaSecurityMode::Basic256Sha256_SignAndEncrypt
+                          : OpcUaSecurityMode::None;
+    switch (m_authCombo->currentIndex()) {
+    case 1:  cfg.auth = OpcUaAuthMode::Username; break;
+    case 2:  cfg.auth = OpcUaAuthMode::Certificate; break;
+    default: cfg.auth = OpcUaAuthMode::Anonymous; break;
+    }
+    if (secure) {
+        cfg.clientCertPath = m_certPathEdit->text().trimmed().toStdString();
+        cfg.clientKeyPath  = m_keyPathEdit->text().trimmed().toStdString();
+        cfg.keyPassphrase  = effectiveKeyPassphrase().toStdString();
+    }
+
+    const QString username = m_usernameEdit->text().trimmed();
+    const QString password = (cfg.auth == OpcUaAuthMode::Username)
+                                 ? effectivePassword() : QString();
+
+    std::string configError;
+    if (!validateSecurityConfig(cfg, !username.isEmpty(), configError)) {
+        appendLog("安全配置无效：" + QString::fromStdString(configError));
+        cfg.clearPassphrase();
+        return;
+    }
+
+    saveSecuritySettings();
+
+    m_connecting = true;
+    setControlsEnabled(false);
+    m_backend->connectToServer(endpoint, cfg, username, password);
+    cfg.clearPassphrase(); // 适配器已把口令拷入自己的上下文，本地副本立即擦除
+
+    PendingServerCert pending;
+    if (m_backend->takePendingServerCertificate(pending)) {
+        m_trustState = nextTrustState(m_trustState, TrustEvent::ConnectFailedWithPending);
+        appendLog("服务器证书未受信任，等待用户确认");
+        handlePendingTrust(pending);
     } else {
-        const QString endpoint = m_endpointEdit->currentText().trimmed();
-        if (endpoint.isEmpty()) {
-            appendLog("请填写 Endpoint 地址");
+        m_trustState = nextTrustState(m_trustState, TrustEvent::ConnectSucceeded);
+    }
+
+    m_connecting = false;
+    setControlsEnabled(true);
+}
+
+// 信任确认对话框：默认按钮是「拒绝」；接受后原子写入信任库并重试一次。
+void OpcUaClientWidget::handlePendingTrust(const PendingServerCert& pending)
+{
+    const QString fingerprint =
+        QString::fromStdString(formatFingerprint(pending.fingerprintHex));
+    const QString subject = QString::fromStdString(pending.subject);
+
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Warning);
+    box.setWindowTitle("服务器证书确认");
+    box.setText("首次连接该服务器，证书尚未受信任。");
+    box.setInformativeText(
+        QString("主题：%1\n\nSHA-256 指纹：\n%2")
+            .arg(subject.isEmpty() ? QStringLiteral("（未知）") : subject, fingerprint));
+    QPushButton* acceptBtn = box.addButton("接受并信任", QMessageBox::AcceptRole);
+    QPushButton* rejectBtn = box.addButton("拒绝", QMessageBox::RejectRole);
+    box.setDefaultButton(rejectBtn); // 默认拒绝
+    box.exec();
+
+    if (box.clickedButton() == acceptBtn) {
+        m_trustState = nextTrustState(m_trustState, TrustEvent::Accepted);
+
+        const QByteArray pem = QByteArray::fromStdString(pending.pem);
+        const QByteArray der = derFromPemFirstCertificate(pem);
+        if (der.isEmpty()
+            || certificateFingerprintHex(der).toStdString() != pending.fingerprintHex) {
+            appendLog("服务器证书内容与展示指纹不一致，取消信任");
             return;
         }
-        m_backend->connectToServer(endpoint);
+
+        OpcUaTrustStore store(opcUaTrustDirectory());
+        QString err;
+        if (!store.add(der, pem, err)) {
+            appendLog("写入信任库失败：" + err);
+            return;
+        }
+        appendLog("已信任服务器证书 " + fingerprint + "，正在重试连接");
+        QTimer::singleShot(0, this, &OpcUaClientWidget::attemptConnect);
+    } else {
+        m_trustState = nextTrustState(m_trustState, TrustEvent::Rejected);
+        appendLog("已拒绝信任服务器证书（" + fingerprint + "），保持断开");
     }
+}
+
+void OpcUaClientWidget::onSecurityPolicyChanged(int /*index*/)
+{
+    updateSecurityFieldVisibility();
+}
+
+void OpcUaClientWidget::onAuthModeChanged(int /*index*/)
+{
+    updateSecurityFieldVisibility();
+}
+
+void OpcUaClientWidget::onBrowseClientCertificate()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, "选择客户端证书", m_certPathEdit->text(),
+        "证书文件 (*.pem *.der *.crt);;所有文件 (*)");
+    if (!path.isEmpty())
+        m_certPathEdit->setText(path);
+}
+
+void OpcUaClientWidget::onBrowseClientKey()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, "选择客户端私钥", m_keyPathEdit->text(),
+        "私钥文件 (*.pem *.key);;所有文件 (*)");
+    if (!path.isEmpty())
+        m_keyPathEdit->setText(path);
+}
+
+// 可见性策略：安全字段随策略显示；用户名密码随认证显示。
+// 匿名仅 None 可用（设计 §6.4），None 下认证锁死为匿名。
+void OpcUaClientWidget::updateSecurityFieldVisibility()
+{
+    if (!m_securityFieldsWidget || !m_userFieldsWidget || !m_authCombo)
+        return;
+    const bool secure = m_securityPolicyCombo->currentIndex() == 1;
+    m_securityFieldsWidget->setVisible(secure);
+
+    if (auto* model = qobject_cast<QStandardItemModel*>(m_authCombo->model())) {
+        if (QStandardItem* anonItem = model->item(0))
+            anonItem->setEnabled(!secure);
+    }
+    if (!secure) {
+        m_authCombo->setCurrentIndex(0);
+        m_authCombo->setEnabled(false);
+    } else {
+        m_authCombo->setEnabled(true);
+        if (m_authCombo->currentIndex() == 0) // 安全模式下匿名不可选
+            m_authCombo->setCurrentIndex(1);
+    }
+    m_userFieldsWidget->setVisible(secure && m_authCombo->currentIndex() == 1);
+}
+
+void OpcUaClientWidget::setControlsEnabled(bool enabled)
+{
+    m_connectBtn->setEnabled(enabled);
+    m_endpointEdit->setEnabled(enabled);
+    m_securityPolicyCombo->setEnabled(enabled);
+    m_certPathEdit->setEnabled(enabled);
+    m_certBrowseBtn->setEnabled(enabled);
+    m_keyPathEdit->setEnabled(enabled);
+    m_keyBrowseBtn->setEnabled(enabled);
+    m_keyPassphraseEdit->setEnabled(enabled);
+    m_usernameEdit->setEnabled(enabled);
+    m_passwordEdit->setEnabled(enabled);
+    m_authCombo->setEnabled(enabled);
+    if (enabled)
+        updateSecurityFieldVisibility();
 }
 
 // ============================================================
@@ -638,6 +867,102 @@ void OpcUaClientWidget::onRemoveSubscriptionRow(int row)
 // ============================================================
 // 辅助方法
 // ============================================================
+
+// ============================================================
+// 安全配置持久化（ConfigStore 键 opcua.security / default）
+// 密码与私钥口令以 DPAPI 密文保存；输入框永不回填明文。
+// ============================================================
+
+void OpcUaClientWidget::loadSecuritySettings()
+{
+    const QVariantMap v = ConfigStore::instance().load("opcua.security", "default");
+    if (v.isEmpty()) {
+        updateSecurityFieldVisibility();
+        return;
+    }
+
+    const QSignalBlocker blockPolicy(m_securityPolicyCombo);
+    const QSignalBlocker blockAuth(m_authCombo);
+    m_securityPolicyCombo->setCurrentIndex(
+        v.value("policy").toString() == "Basic256Sha256" ? 1 : 0);
+    const QString auth = v.value("auth").toString();
+    m_authCombo->setCurrentIndex(auth == "username" ? 1
+                                : auth == "certificate" ? 2 : 0);
+    m_usernameEdit->setText(v.value("username").toString());
+    m_certPathEdit->setText(v.value("certPath").toString());
+    m_keyPathEdit->setText(v.value("keyPath").toString());
+
+    // 只保留密文；口令框保持空白，连接时按需解密。
+    m_savedPasswordProtected = v.value("passwordProtected").toString();
+    m_savedKeyPassphraseProtected = v.value("keyPassphraseProtected").toString();
+
+    updateSecurityFieldVisibility();
+}
+
+void OpcUaClientWidget::saveSecuritySettings()
+{
+    QVariantMap v;
+    v["policy"] = m_securityPolicyCombo->currentIndex() == 1 ? "Basic256Sha256" : "None";
+    v["auth"] = m_authCombo->currentIndex() == 1 ? "username"
+              : m_authCombo->currentIndex() == 2 ? "certificate" : "anonymous";
+    v["username"] = m_usernameEdit->text().trimmed();
+    v["certPath"] = m_certPathEdit->text().trimmed();
+    v["keyPath"]  = m_keyPathEdit->text().trimmed();
+
+    const QString password = m_passwordEdit->text();
+    if (!password.isEmpty()) {
+        const QString cipher = DpapiCrypto::protect(password);
+        if (cipher.isEmpty()) {
+            appendLog("警告：密码加密失败，保留旧密文不覆盖");
+            if (!m_savedPasswordProtected.isEmpty())
+                v["passwordProtected"] = m_savedPasswordProtected;
+        } else {
+            v["passwordProtected"] = cipher;
+            m_savedPasswordProtected = cipher;
+        }
+    } else if (!m_savedPasswordProtected.isEmpty()) {
+        v["passwordProtected"] = m_savedPasswordProtected;
+    }
+
+    const QString passphrase = m_keyPassphraseEdit->text();
+    if (!passphrase.isEmpty()) {
+        const QString cipher = DpapiCrypto::protect(passphrase);
+        if (cipher.isEmpty()) {
+            appendLog("警告：私钥口令加密失败，保留旧密文不覆盖");
+            if (!m_savedKeyPassphraseProtected.isEmpty())
+                v["keyPassphraseProtected"] = m_savedKeyPassphraseProtected;
+        } else {
+            v["keyPassphraseProtected"] = cipher;
+            m_savedKeyPassphraseProtected = cipher;
+        }
+    } else if (!m_savedKeyPassphraseProtected.isEmpty()) {
+        v["keyPassphraseProtected"] = m_savedKeyPassphraseProtected;
+    }
+
+    v["updated_at"] = QDateTime::currentMSecsSinceEpoch();
+    if (!ConfigStore::instance().save("opcua.security", "default", v))
+        appendLog("警告：保存 OPC UA 安全配置失败");
+}
+
+QString OpcUaClientWidget::effectivePassword() const
+{
+    const QString typed = m_passwordEdit->text();
+    if (!typed.isEmpty())
+        return typed;
+    if (m_savedPasswordProtected.isEmpty())
+        return QString();
+    return DpapiCrypto::unprotect(m_savedPasswordProtected);
+}
+
+QString OpcUaClientWidget::effectiveKeyPassphrase() const
+{
+    const QString typed = m_keyPassphraseEdit->text();
+    if (!typed.isEmpty())
+        return typed;
+    if (m_savedKeyPassphraseProtected.isEmpty())
+        return QString();
+    return DpapiCrypto::unprotect(m_savedKeyPassphraseProtected);
+}
 
 void OpcUaClientWidget::updateConnectionStatus(bool connected)
 {

@@ -86,14 +86,19 @@ void OpcUaClientBackend::bindDevices(const std::vector<DeviceInfo>& /*devices*/)
 
 void OpcUaClientBackend::bindCredentials(const AuthInfo& /*auth*/)
 {
-    // 首期仅支持匿名认证，bindCredentials 保留为接口兼容。
+    // 支持匿名 / 用户名密码 / 证书三种认证；会话凭据的单一来源是
+    // connectToServer 的 username/password 参数（仅在用户名认证时进入 AuthInfo）。
+    // 本接口保留为 ToolBackend 契约兼容，不消费凭据。
 }
 
 // ============================================================
 // 对外 API
 // ============================================================
 
-void OpcUaClientBackend::connectToServer(const QString& endpoint)
+void OpcUaClientBackend::connectToServer(const QString& endpoint,
+                                         const OpcUaSecurityConfig& security,
+                                         const QString& username,
+                                         const QString& password)
 {
     if (m_logCb) {
         m_logCb(std::string("正在连接 OPC UA 服务器: ") + endpoint.toStdString());
@@ -112,10 +117,19 @@ void OpcUaClientBackend::connectToServer(const QString& endpoint)
     device.port = port;
     device.protocol = "opcua";
 
-    // 首期使用匿名认证
+    // 凭据单一来源：只有用户名认证才把会话凭据放进 AuthInfo；
+    // 证书/匿名认证不需要用户名密码。AuthInfo 在连接后立即擦除。
     AuthInfo auth;
+    if (security.auth == OpcUaAuthMode::Username) {
+        auth.user = username.toStdString();
+        auth.password = password.toStdString();
+    }
+
+    // 安全配置必须在 connect 前注入（None 时不影响既有行为）。
+    m_adapter->setSecurityConfig(security);
 
     bool ok = m_adapter->connect(device, auth);
+    auth.clear();
     if (ok) {
         if (m_logCb) m_logCb("OPC UA 服务器连接成功");
     } else {
@@ -128,6 +142,11 @@ void OpcUaClientBackend::connectToServer(const QString& endpoint)
     }
 
     if (m_connCb) m_connCb(ok);
+}
+
+bool OpcUaClientBackend::takePendingServerCertificate(PendingServerCert& out)
+{
+    return m_adapter && m_adapter->takePendingServerCertificate(out);
 }
 
 void OpcUaClientBackend::disconnectFromServer()
