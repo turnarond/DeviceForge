@@ -958,6 +958,9 @@ add_executable(tst_deploy_toolbar_layout
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeploymentRunner.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployJob.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/DeployReport.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreview.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreviewRunner.cpp
+    ${CMAKE_SOURCE_DIR}/src/deploy/DeployPreviewDialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/RemoteFileModel.cpp
     ${CMAKE_SOURCE_DIR}/src/tools/FtpDeployTool/MultiProgressWidget.cpp
     ${CMAKE_SOURCE_DIR}/src/adapter/FtpListParser.cpp

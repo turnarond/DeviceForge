@@ -262,6 +262,7 @@ set(SOURCES
     # 部署共享逻辑（预检纯逻辑 + 远端枚举 runner）
     src/deploy/DeployPreview.cpp
     src/deploy/DeployPreviewRunner.cpp
+    src/deploy/DeployPreviewDialog.cpp
 
     src/tools/TelnetTool/TelnetBackend.cpp
     src/tools/TelnetTool/TelnetWidget.cpp
